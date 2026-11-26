@@ -34,7 +34,15 @@
 //           PRIVATE_AI_HARNESS_KEEPALIVE_TTL_SECONDS, or ~/.private-ai-harness/
 //           keepalive.json {"capUsd": 1, "leadSeconds": 30, "ttlSeconds": 60}.
 //           ttlSeconds only ever shortens the real cache lifetime.
+//           Experiment arm: PRIVATE_AI_HARNESS_KEEPALIVE_ARM or {"arm": "control"}.
+//           "challenger" (default) runs keepalives; "control" only measures: it runs
+//           the same decisions in shadow (shadow-send / shadow-stop), sends nothing,
+//           caps no waits and never compacts. The arm is fixed when a session joins.
+// Measure:  every human message that arrives between turns logs a "return" with
+//           the first reply's real cache-read/write tokens, cost, model and prices,
+//           plus the keepalives (or shadow keepalives) of the away period.
 // Log:      ~/.private-ai-harness/keepalive.jsonl
+// Report:   node extension.mjs --report [--json] [log path]
 // Selftest: node extension.mjs --selftest
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -48,7 +56,8 @@ const PROMPT = `${TAG} Cache keepalive while the user is away. Reply with exactl
   `If a task_complete tool is available, call it with summary "ok (keepalive)". Call no other tools.`;
 const COMPACT_INSTRUCTIONS = "The user stepped away. Preserve open tasks, agreed decisions, " +
   "file paths, commands, and the next step so work resumes without re-explaining.";
-const DEFAULTS = Object.freeze({ capUsd: 1, leadSeconds: 30, ttlSeconds: null });
+const DEFAULTS = Object.freeze({ capUsd: 1, leadSeconds: 30, ttlSeconds: null, arm: "challenger" });
+const ARMS = Object.freeze(["challenger", "control"]);
 // Blocking-wait arguments per tool, with the tool's own minimum and default (seconds).
 const WAIT_ARGS = Object.freeze({
   bash: { key: "initial_wait", min: 30, fallback: 30 },
@@ -118,6 +127,12 @@ export function effectiveExpiryMs(expiresAtMs, nowMs, ttlSeconds) {
   return ttlSeconds > 0 ? Math.min(expiresAtMs, nowMs + ttlSeconds * 1000) : expiresAtMs;
 }
 
+// Control arm: account for the keepalive that wasn't sent (its estimated cost and
+// the cache life it would have bought) so the shadow run keeps deciding.
+export function shadowKeepalive({ spent, next, now, ttlMs }) {
+  return { spent: spent + next, keepaliveTurnUsd: next, expiresAtMs: now + ttlMs };
+}
+
 // Returns { kind, args } when a main-agent tool call would block past the cache
 // expiry, else null. No note goes with it: hook additionalContext arrives as a
 // steering message, which interrupts read_bash at once and looks like human input.
@@ -177,7 +192,85 @@ export function loadConfig(env = {}, fileText = null) {
     capUsd: pick("PRIVATE_AI_HARNESS_KEEPALIVE_CAP_USD", "capUsd", DEFAULTS.capUsd, 0, 1000),
     leadSeconds: pick("PRIVATE_AI_HARNESS_KEEPALIVE_LEAD_SECONDS", "leadSeconds", DEFAULTS.leadSeconds, 1, 3600),
     ttlSeconds: pick("PRIVATE_AI_HARNESS_KEEPALIVE_TTL_SECONDS", "ttlSeconds", DEFAULTS.ttlSeconds, 1, 86_400),
+    arm: ARMS.find((a) => a === String(env.PRIVATE_AI_HARNESS_KEEPALIVE_ARM ?? file.arm ?? "").toLowerCase()) ?? DEFAULTS.arm,
   };
+}
+
+// What the human's first reply after an away period actually cost. A warm cache
+// mostly reads; a cold one rewrites the context. avoidedUsd is the rebuild a warm
+// return skipped, rebuildUsd the rebuild a cold return paid, both at this call's
+// write − read price spread.
+export function returnRecord({ away, usage, prices }) {
+  const read = usage?.cacheReadTokens ?? 0;
+  const write = usage?.cacheWriteTokens ?? 0;
+  const spread = prices?.read != null && prices?.write != null ? prices.write - prices.read : null;
+  return {
+    ...away,
+    model: usage?.model ?? null,
+    warm: read + write > 0 ? read >= write : null,
+    cacheReadTokens: read,
+    cacheWriteTokens: write,
+    inputTokens: usage?.inputTokens ?? null,
+    costUsd: callCostUsd(usage?.copilotUsage),
+    avoidedUsd: spread == null ? null : read * spread,
+    rebuildUsd: spread == null ? null : write * spread,
+    ttftMs: usage?.timeToFirstTokenMs ?? null,
+    prices: { read: prices?.read ?? null, write: prices?.write ?? null },
+  };
+}
+
+// Per-arm savings from the log. A return is attributed to keepalives when at
+// least one (shadow) keepalive ran while the human was away: each fires only
+// near expiry, so without it the cache would have gone cold.
+//   challenger: saved = rebuilds skipped on attributed warm returns; spent = real keepalive cost.
+//   control:    saved = rebuilds paid on attributed cold returns the shadow run had
+//               not given up on; spent = estimated shadow keepalive cost. A projection.
+// Sessions without an arm (older extension) or with a test TTL are left out.
+export function summarize(events) {
+  const sessions = new Map();
+  for (const e of events) {
+    if (!e?.session) continue;
+    if (!sessions.has(e.session)) sessions.set(e.session, []);
+    sessions.get(e.session).push(e);
+  }
+  const arms = {};
+  for (const [id, es] of sessions) {
+    const joined = es.find((e) => e.kind === "joined");
+    if (!ARMS.includes(joined?.arm) || joined.ttlSeconds) continue;
+    const a = (arms[joined.arm] ??= {
+      sessions: 0, from: null, to: null, returns: 0, warm: 0, cold: 0, keepalives: 0,
+      attributed: 0, attributedMisses: 0, savedUsd: 0, spentUsd: 0, coldRebuildUsd: 0, models: {},
+    });
+    a.sessions += 1;
+    let open = null;
+    for (const e of es) {
+      if (e.at && (!a.from || e.at < a.from)) a.from = e.at;
+      if (e.at && (!a.to || e.at > a.to)) a.to = e.at;
+      if (e.kind === "send" || e.kind === "shadow-send") {
+        a.keepalives += 1;
+        open = (e.spent ?? 0) + (e.next ?? 0);
+      }
+      if (e.kind !== "return") continue;
+      open = null;
+      a.returns += 1;
+      a.spentUsd += e.keepaliveUsd ?? 0;
+      if (e.model) a.models[e.model] = (a.models[e.model] ?? 0) + 1;
+      if (e.warm === true) a.warm += 1;
+      if (e.warm === false) { a.cold += 1; a.coldRebuildUsd += e.rebuildUsd ?? 0; }
+      if (!(e.keepalives > 0) || e.warm == null) continue;
+      const saved = joined.arm === "challenger" ? (e.warm ? e.avoidedUsd : null) : (!e.warm && !e.stopped ? e.rebuildUsd : null);
+      if (saved == null) { a.attributedMisses += 1; continue; }
+      a.attributed += 1;
+      a.savedUsd += saved;
+    }
+    if (open != null) a.spentUsd += open;
+  }
+  for (const a of Object.values(arms)) {
+    a.netUsd = a.savedUsd - a.spentUsd;
+    const weeks = a.from && a.to ? (Date.parse(a.to) - Date.parse(a.from)) / (7 * 86_400_000) : 0;
+    a.netUsdPerWeek = weeks >= 1 / 7 ? a.netUsd / weeks : null;
+  }
+  return arms;
 }
 
 // ── Runtime ───────────────────────────────────────────────────────────────────
@@ -232,8 +325,11 @@ async function main() {
   }
 
   const cliVersion = detectCliVersion();
+  const arm = config.arm;
+  const shadow = arm === "control";
   const st = {
     expiresAtMs: null, handledExpiryMs: null, betweenTurns: false, lastTurnEnd: 0,
+    realExpiresAtMs: null, ttlMs: null, model: null, away: null, stopped: false, compactedAway: false,
     context: 0, prices: { read: null, write: null },
     spent: 0, count: 0, inKeepalive: false, keepaliveTurnUsd: 0,
     paused: false, off: false, sending: false, pendingCompact: null, compacting: false, changedSinceCompact: true,
@@ -281,6 +377,7 @@ async function main() {
         break;
       case "session.compaction_complete":
         st.compacting = false;
+        if (d.success === true && st.betweenTurns) st.compactedAway = true;
         if (pausesAfterCompaction({ type: e.type, data: d }) && !st.paused) {
           st.paused = true;
           log({ kind: "manual-compact-pause" });
@@ -296,7 +393,12 @@ async function main() {
         break;
       case "assistant.usage": {
         const expires = Date.parse(d.cacheExpiresAt ?? "");
-        if (Number.isFinite(expires)) st.expiresAtMs = effectiveExpiryMs(expires, Date.now(), config.ttlSeconds);
+        if (Number.isFinite(expires)) {
+          st.realExpiresAtMs = expires;
+          st.expiresAtMs = effectiveExpiryMs(expires, Date.now(), config.ttlSeconds);
+          st.ttlMs = st.expiresAtMs - Date.now();
+        }
+        if (d.model) st.model = d.model;
         if (d.inputTokens > 0) st.context = d.inputTokens;
         const p = tokenPrices(d.copilotUsage);
         if (p.read != null) st.prices.read = p.read;
@@ -305,14 +407,25 @@ async function main() {
           const cost = callCostUsd(d.copilotUsage);
           if (cost != null) { st.spent += cost; st.keepaliveTurnUsd += cost; }
         }
-        break;
-      }
-      case "user.message":
-        st.inKeepalive = d.source === SOURCE;
-        if (isHumanMessage(d)) {
-          Object.assign(st, { spent: 0, count: 0, keepaliveTurnUsd: 0, paused: false });
+        if (st.away && (d.initiator ?? "user") === "user" && d.interactionType !== "conversation-compaction") {
+          log({ kind: "return", ...returnRecord({ away: st.away, usage: d, prices: st.prices }) });
+          st.away = null;
         }
         break;
+      }
+      case "user.message": {
+        st.inKeepalive = d.source === SOURCE;
+        if (!isHumanMessage(d)) { st.away = null; break; }
+        const now = Date.now();
+        st.away = st.betweenTurns && st.lastTurnEnd > 0 ? {
+          arm, awayMs: now - st.lastTurnEnd,
+          expectedWarm: st.realExpiresAtMs ? now < st.realExpiresAtMs : null,
+          keepalives: st.count, keepaliveUsd: st.spent, stopped: st.stopped,
+          compacted: st.compactedAway, context: st.context,
+        } : null;
+        Object.assign(st, { spent: 0, count: 0, keepaliveTurnUsd: 0, paused: false, stopped: false, compactedAway: false });
+        break;
+      }
     }
   }
 
@@ -336,21 +449,30 @@ async function main() {
     const action = decide({ ...st, now, leadMs: config.leadSeconds * 1000, limit, next });
     if (action === "wait") return;
     st.handledExpiryMs = st.expiresAtMs;
-    const detail = { context: st.context, spent: st.spent, next, limit, count: st.count, expiresAt: new Date(st.expiresAtMs).toISOString() };
+    const detail = { arm, model: st.model, context: st.context, spent: st.spent, next, limit, count: st.count, expiresAt: new Date(st.expiresAtMs).toISOString() };
     if (action === "missed" || action === "no-price") {
       log({ kind: action, ...detail, prices: st.prices });
       return;
     }
     if (action === "stop") {
       st.paused = true;
-      log({ kind: "stop", ...detail });
-      if (st.count > 0) {
+      st.stopped = true;
+      log({ kind: shadow ? "shadow-stop" : "stop", ...detail });
+      if (shadow) {
+        if (st.count > 0) note(`control arm: would stop after ${st.count} keepalive(s) at ~${usd(st.spent)}. Nothing sent.`);
+      } else if (st.count > 0) {
         note(`stopping after ${st.count} keepalive(s): ${usd(st.spent)} spent, next ${usd(next)} would pass ${usd(limit)}. Compacting.`);
         st.pendingCompact = "keepalive limit";
       }
       return;
     }
     st.count += 1;
+    if (shadow) {
+      Object.assign(st, shadowKeepalive({ spent: st.spent, next, now, ttlMs: st.ttlMs }));
+      log({ kind: "shadow-send", ...detail, count: st.count });
+      note(`control arm: would send keepalive ${st.count} · ~${usd(st.spent)} · stop at ${usd(limit)}. Nothing sent.`);
+      return;
+    }
     st.keepaliveTurnUsd = 0;
     st.sending = true;
     log({ kind: "send", ...detail, count: st.count });
@@ -365,7 +487,7 @@ async function main() {
   }
 
   function onPreToolUse(input) {
-    if (input.agentId || st.off || st.expiresAtMs == null) return;
+    if (input.agentId || st.off || shadow || st.expiresAtMs == null) return;
     const r = shortenBlockingWait({
       toolName: input.toolName, toolArgs: input.toolArgs,
       remainingMs: st.expiresAtMs - Date.now(), leadMs: config.leadSeconds * 1000,
@@ -410,7 +532,8 @@ async function main() {
   sessionId = session.sessionId;
   st.off = existsSync(join(OFF_DIR, sessionId));
   const compactApi = typeof session.rpc?.history?.compact;
-  log({ kind: "joined", cliVersion, off: st.off, compactApi, capUsd: config.capUsd, leadSeconds: config.leadSeconds, ttlSeconds: config.ttlSeconds });
+  log({ kind: "joined", cliVersion, arm, off: st.off, compactApi, capUsd: config.capUsd, leadSeconds: config.leadSeconds, ttlSeconds: config.ttlSeconds });
+  if (shadow) note("control arm: measuring only. No keepalives, wait capping or automatic compaction this session.");
   if (compactApi !== "function") {
     note(`history.compact is missing on Copilot CLI ${cliVersion}; /break:long and the keepalive limit will ask you to run /compact.`, "warning");
   }
@@ -467,6 +590,23 @@ function selftest() {
   let sends = 0;
   while (decide({ ...base, spent, next: 0.042, limit: 0.92745 }) === "send") { spent += 0.042; sends += 1; }
   check("ski rental: 22 keepalives at 193k context, then stop", sends === 22);
+
+  // Control arm over time: tick each second, as the runtime does, from the first
+  // expiry until the shadow run stops. It must send as many as the limit allows.
+  let sim = { ...base, expiresAtMs: 1_300_000, spent: 0, count: 0, keepaliveTurnUsd: 0 };
+  let shadowSends = 0;
+  let outcome = "wait";
+  for (let now = base.now; now < base.now + 6 * 3600_000 && outcome !== "stop"; now += 1000) {
+    const next = nextCostUsd({ context: 193_218, prices, lastKeepaliveUsd: sim.count > 0 ? sim.keepaliveTurnUsd : null });
+    outcome = decide({ ...sim, now, next, limit: 0.92745 });
+    if (outcome === "wait") continue;
+    sim.handledExpiryMs = sim.expiresAtMs;
+    if (outcome !== "send") continue;
+    sim = { ...sim, count: sim.count + 1, ...shadowKeepalive({ spent: sim.spent, next, now, ttlMs: 300_000 }) };
+    shadowSends += 1;
+  }
+  check("shadow: re-arms on its own simulated expiry and stops where the real run would",
+    outcome === "stop" && shadowSends === Math.floor(0.92745 / (193_218 * 0.2e-6)));
 
   check("human: typed message", isHumanMessage({ content: "hi" }) && isHumanMessage({ source: "user", content: "hi" }));
   check("human: keepalive is not human", !isHumanMessage({ source: SOURCE, content: PROMPT }));
@@ -537,6 +677,42 @@ function selftest() {
   check("task: background subagent untouched", shortenBlockingWait({ ...claude, toolName: "task", toolArgs: { mode: "background" } }) === null);
   check("task: long cache keeps sync", shortenBlockingWait({ remainingMs: 1_790_000, leadMs: 30_000, toolName: "task", toolArgs: { mode: "sync" } }) === null);
   check("config: kill switch", !loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE: "OFF" }).enabled);
+  check("config: arm defaults to challenger, env beats file, unknown falls back",
+    loadConfig({}).arm === "challenger" && loadConfig({}, '{"arm": "control"}').arm === "control" &&
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "Challenger" }, '{"arm": "control"}').arm === "challenger" &&
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "treatment" }).arm === "challenger");
+
+  const away = { arm: "challenger", awayMs: 600_000, keepalives: 2, keepaliveUsd: 0.08, stopped: false };
+  const warmRet = returnRecord({ away, prices, usage: { model: "m", cacheReadTokens: 200_000, cacheWriteTokens: 500, copilotUsage: usage } });
+  check("return: warm when reads dominate; avoided rebuild at the price spread",
+    warmRet.warm === true && near(warmRet.avoidedUsd, 200_000 * 4.8e-6) && warmRet.model === "m" && warmRet.keepalives === 2);
+  const coldRet = returnRecord({ away, prices, usage: { cacheReadTokens: 3_000, cacheWriteTokens: 200_000 } });
+  check("return: cold when writes dominate; rebuild paid", coldRet.warm === false && near(coldRet.rebuildUsd, 200_000 * 4.8e-6));
+  check("return: no cache tokens or prices give nulls",
+    returnRecord({ away, prices: { read: null, write: null }, usage: {} }).warm === null &&
+    returnRecord({ away, prices: { read: null, write: null }, usage: {} }).avoidedUsd === null);
+
+  const ev = (session, kind, extra = {}) => ({ session, kind, at: "2026-11-01T00:00:00.000Z", ...extra });
+  const sum = summarize([
+    ev("c1", "joined", { arm: "challenger" }),
+    ev("c1", "send", { spent: 0, next: 0.04 }),
+    ev("c1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.9, at: "2026-11-08T00:00:00.000Z" }),
+    ev("c1", "return", { keepalives: 0, keepaliveUsd: 0, warm: true, avoidedUsd: 0.5 }),
+    ev("c1", "send", { spent: 0, next: 0.05 }),
+    ev("k1", "joined", { arm: "control" }),
+    ev("k1", "shadow-send", { spent: 0, next: 0.04 }),
+    ev("k1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: false, rebuildUsd: 0.9, stopped: false }),
+    ev("k1", "return", { keepalives: 3, keepaliveUsd: 0.12, warm: false, rebuildUsd: 0.9, stopped: true }),
+    ev("t1", "joined", { arm: "challenger", ttlSeconds: 60 }),
+    ev("t1", "return", { keepalives: 1, keepaliveUsd: 1, warm: true, avoidedUsd: 9 }),
+    ev("old", "send", { spent: 0, next: 1 }),
+  ]);
+  check("summary: challenger credits only keepalive-attributed warm returns; open run spend counted",
+    near(sum.challenger.savedUsd, 0.9) && near(sum.challenger.spentUsd, 0.09) && sum.challenger.attributed === 1 &&
+    near(sum.challenger.netUsdPerWeek, 0.81));
+  check("summary: control projects cold rebuilds the shadow run would have kept warm",
+    near(sum.control.savedUsd, 0.9) && near(sum.control.spentUsd, 0.16) && sum.control.attributedMisses === 1 && sum.control.cold === 2);
+  check("summary: test-TTL and pre-measurement sessions excluded", sum.challenger.sessions === 1 && Object.keys(sum).length === 2);
 
   if (failures.length) {
     console.error(`keepalive selftest: ${failures.length}/${total} failed\n- ${failures.join("\n- ")}`);
@@ -546,5 +722,25 @@ function selftest() {
   return 0;
 }
 
+function report(args) {
+  const path = args.find((a) => !a.startsWith("--")) ?? LOG_FILE;
+  const text = readText(path);
+  if (text == null) { console.error(`keepalive report: cannot read ${path}`); return 1; }
+  const events = text.split("\n").flatMap((line) => { try { return line ? [JSON.parse(line)] : []; } catch { return []; } });
+  const arms = summarize(events);
+  if (args.includes("--json")) { console.log(JSON.stringify(arms, null, 2)); return 0; }
+  if (!Object.keys(arms).length) { console.log(`keepalive report: no measured sessions in ${path} yet.`); return 0; }
+  const money = (x) => (x == null ? "n/a" : `$${x.toFixed(2)}`);
+  for (const [name, a] of Object.entries(arms)) {
+    const projected = name === "control" ? " (projected: what keepalives would have done)" : "";
+    console.log(`${name}${projected}: ${a.sessions} sessions, ${a.from?.slice(0, 10)} → ${a.to?.slice(0, 10)}`);
+    console.log(`  returns ${a.returns}: ${a.warm} warm, ${a.cold} cold; cold rebuilds paid ${money(a.coldRebuildUsd)}`);
+    console.log(`  keepalives ${a.keepalives}, spent ${money(a.spentUsd)}; returns kept warm ${a.attributed}, keepalive runs without a saving ${a.attributedMisses}`);
+    console.log(`  saved ${money(a.savedUsd)}, net ${money(a.netUsd)}, net per week ${money(a.netUsdPerWeek)}`);
+  }
+  return 0;
+}
+
 if (process.argv.includes("--selftest")) process.exit(selftest());
+else if (process.argv.includes("--report")) process.exit(report(process.argv.slice(2).filter((a) => a !== "--report")));
 else await main();

@@ -190,6 +190,24 @@ cache lifetime the extension assumes (it never lengthens it).
 Log: `~/.private-ai-harness/keepalive.jsonl`. Selftest:
 `node extensions/private-ai-harness-keepalive/extension.mjs --selftest`.
 
+**Measuring savings.** Each human message sent between turns logs a `return`
+event. It records the first reply's real cache-read/write tokens, cost, model
+and prices, plus the keepalives of the away period. The experiment arm is set
+per user with `PRIVATE_AI_HARNESS_KEEPALIVE_ARM` or `"arm"` in `keepalive.json`
+and fixed when a session joins:
+
+- **`challenger`** (default): keepalives run as described above.
+- **`control`**: measures only. The same decisions run in shadow
+  (`shadow-send` / `shadow-stop` with estimated cost). Nothing is sent, no
+  waits are capped, and nothing is compacted automatically.
+
+`node extensions/private-ai-harness-keepalive/extension.mjs --report [--json]`
+summarizes each arm. Challenger: rebuilds avoided on warm returns that a
+keepalive kept warm, minus real keepalive spend. Control: rebuilds paid on
+cold returns that the shadow run would have kept warm, minus its estimated
+spend (a projection). Both show net per week. Sessions joined before this
+version or with a test TTL are left out.
+
 ---
 
 ## Installation
