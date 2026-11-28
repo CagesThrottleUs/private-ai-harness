@@ -21,13 +21,16 @@
 // Config:   PRIVATE_AI_HARNESS_HUD=off disables it.
 // Errors:   ~/.private-ai-harness/hud/errors.jsonl
 // Selftest: node extension.mjs --selftest
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadJoinSession } from "../lib/copilot-sdk.mjs";
 import { HUD_DIR, pruneStaleSessions, readAgents, readSession, updateAgent, writeQuota, writeSession } from "../../scripts/hud/state.mjs";
 import { createWorktreeResolver, dirFromCommand, pathFromTool } from "../../scripts/hud/workdir.mjs";
 
 const RECONCILE_DEBOUNCE_MS = 200;
+// How much of the session's event log to replay on join for worktrees.
+const REPLAY_BYTES = 512 * 1024;
 
 // ── Pure mapping (covered by --selftest) ──────────────────────────────────────
 
@@ -81,6 +84,34 @@ export function quotaFromSnapshots(snapshots) {
     .filter((q) => !q.unlimited);
   const pick = limited.find((q) => q.id === "premium_interactions") ?? limited.sort((a, b) => b.used - a.used)[0];
   return pick ? { id: pick.id, used: pick.used, entitlement: pick.entitlement, resetDate: pick.resetDate } : null;
+}
+
+// Tool-call starts in a chunk of events.jsonl, oldest first. The chunk may
+// begin mid-line, so a line that is not JSON is skipped.
+export function toolStartsFromLog(text) {
+  const events = [];
+  for (const line of (text ?? "").split("\n")) {
+    if (!line.includes('"tool.execution_start"')) continue;
+    try {
+      const e = JSON.parse(line);
+      if (e?.type === "tool.execution_start") events.push(e);
+    } catch { /* partial first line */ }
+  }
+  return events;
+}
+
+function readTail(file, bytes) {
+  let fd;
+  try {
+    fd = openSync(file, "r");
+    const size = fstatSync(fd).size;
+    const start = Math.max(0, size - bytes);
+    const buf = Buffer.alloc(size - start);
+    readSync(fd, buf, 0, buf.length, start);
+    return buf.toString("utf8");
+  } catch { return ""; } finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* already closed */ }
+  }
 }
 
 // ── Runtime ───────────────────────────────────────────────────────────────────
@@ -193,6 +224,12 @@ async function main() {
     } catch (err) { logError(event?.type, err, sessionId); }
   });
   await Promise.all([reconcile(), refreshModel()]);
+  // A reload or /restart joins mid-session: replay recent tool calls so the
+  // worktrees show now, not after each agent's next tool call.
+  const log = join(process.env.COPILOT_HOME ?? join(homedir(), ".copilot"), "session-state", sessionId, "events.jsonl");
+  for (const event of toolStartsFromLog(readTail(log, REPLAY_BYTES))) {
+    try { trackWorkdir(event); } catch (err) { logError("replay", err, sessionId); }
+  }
 }
 
 // ── Selftest ──────────────────────────────────────────────────────────────────
@@ -255,6 +292,14 @@ async function selftest() {
     [tmp]: { top: tmp, common: "/repo/.git" }, "/": { top: "/other", common: "/other/.git" } }) });
   check("workdir: a worktree of the same repository resolves, another repository does not",
     resolveWt("view", { path: tmp }) === tmp && resolveWt("view", { path: "/" }) === null);
+
+  const logChunk = 'ype":"tool.execution_start","data":{"toolName":"x"}}\n' +
+    JSON.stringify({ type: "tool.execution_start", agentId: "a1", data: { toolName: "bash", arguments: { command: "cd /w" } } }) + "\n" +
+    JSON.stringify({ type: "tool.execution_complete", data: {} }) + "\n" +
+    JSON.stringify({ type: "tool.execution_start", data: { toolName: "view", arguments: { path: "/v" } } });
+  const replayed = toolStartsFromLog(logChunk);
+  check("replay: tool starts from a log tail, partial first line and other events skipped",
+    replayed.length === 2 && replayed[0].agentId === "a1" && replayed[1].data.arguments.path === "/v");
 
   if (failures.length) {
     console.error(`hud selftest: ${failures.length}/${total} failed\n- ${failures.join("\n- ")}`);
