@@ -2,8 +2,9 @@
 // the agent may create a git worktree and work there, so the shell's own cwd
 // keeps showing the starting branch. This reads the working directory off each
 // tool call and resolves it to the git worktree that contains it.
+// @spec_id SPEC-3 @req_id REQ-005
 import { execFileSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
 
@@ -59,19 +60,27 @@ export function createWorktreeResolver({ cwd = process.cwd(), git = defaultGit }
     const dir = abs && existingDir(abs);
     const hit = dir && lookup(dir);
     if (!hit) return null;
+    // A session that did not start in a repository has no "own" repository.
     const home = lookup(cwd);
-    return !home || hit.common === home.common ? hit.top : null;
+    return home && hit.common === home.common ? hit.top : null;
   };
 }
 
 function defaultGit(dir) {
   try {
-    const [top, common] = execFileSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+    // fsmonitor off: a repository's config must not get to start a process here.
+    const [top, common] = execFileSync("git", ["-c", "core.fsmonitor=false", "-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
       { encoding: "utf8", timeout: GIT_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n");
     return top && common ? { top, common } : null;
   } catch { return null; }
 }
 
-// True when `workdir` is a different tree from the one `cwd` sits in.
-export const isElsewhere = (workdir, cwd) =>
-  Boolean(workdir && cwd && existsSync(workdir) && !(cwd === workdir || cwd.startsWith(`${workdir}/`)));
+const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+
+// True when `workdir` is a different tree from the one `cwd` sits in. Both are
+// resolved through symlinks, since git reports real paths and a shell may not.
+export function isElsewhere(workdir, cwd) {
+  if (!workdir || !cwd || !existsSync(workdir)) return false;
+  const [w, c] = [real(workdir), real(cwd)];
+  return !(c === w || c.startsWith(`${w}/`));
+}

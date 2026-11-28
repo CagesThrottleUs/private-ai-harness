@@ -17,18 +17,22 @@
 //                                            resumes (no second subagent.started)
 // The list also restores state after an extension reload mid-session.
 //
+// @spec_id SPEC-3 @req_id REQ-001 REQ-004 REQ-005
 // Loaded live with the harness plugin; no install step.
 // Config:   PRIVATE_AI_HARNESS_HUD=off disables it.
 // Errors:   ~/.private-ai-harness/hud/errors.jsonl
 // Selftest: node extension.mjs --selftest
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
-import { homedir } from "node:os";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadJoinSession } from "../lib/copilot-sdk.mjs";
-import { HUD_DIR, pruneStaleSessions, readAgents, readSession, updateAgent, writeQuota, writeSession } from "../../scripts/hud/state.mjs";
+import { HUD_DIR, isSafeId, pruneStaleSessions, readAgents, readSession, updateAgent, writeQuota, writeSession } from "../../scripts/hud/state.mjs";
 import { createWorktreeResolver, dirFromCommand, pathFromTool } from "../../scripts/hud/workdir.mjs";
 
 const RECONCILE_DEBOUNCE_MS = 200;
+// A hung tasks.list() must not freeze every later reconcile.
+const LIST_TIMEOUT_MS = 5_000;
+const ERROR_LOG_MAX_BYTES = 256 * 1024;
 // How much of the session's event log to replay on join for worktrees.
 const REPLAY_BYTES = 512 * 1024;
 
@@ -114,12 +118,57 @@ function readTail(file, bytes) {
   }
 }
 
+// Patches for one tasks.list() reply, given the stored agents:
+// - an event newer than the request wins over the listing;
+// - failed or cancelled, which only events report, is never downgraded to done;
+// - error, start time and agent id are filled in, never cleared;
+// - a background agent the runtime no longer lists has finished: done.
+export function reconcilePatches(stored, tasks, { eventAt = new Map(), requestedAt }) {
+  const byId = new Map(stored.map((a) => [a.id, a]));
+  const fresh = (id) => !((eventAt.get(id) ?? 0) > requestedAt);
+  const out = [];
+  for (const entry of tasks.map(agentPatchFromTask)) {
+    if (!entry || !fresh(entry[0])) continue;
+    const [id, patch] = entry;
+    const prev = byId.get(id);
+    for (const k of ["error", "startedAt", "agentId"]) if (patch[k] == null || (k === "startedAt" && prev?.startedAt != null)) delete patch[k];
+    if ((prev?.status === "failed" || prev?.status === "cancelled") && patch.status === "done") {
+      delete patch.status;
+      delete patch.endedAt;
+    }
+    out.push([id, patch]);
+  }
+  const listed = new Set(tasks.map((t) => t?.toolCallId));
+  for (const a of stored) {
+    if ((a.status === "running" || a.status === "idle") && a.mode === "background" && !listed.has(a.id) && fresh(a.id)) {
+      out.push([a.id, { status: "done", endedAt: a.endedAt ?? requestedAt }]);
+    }
+  }
+  return out;
+}
+
+// Where a tool call's worktree belongs: the session (main agent, no agentId)
+// or the file of the sub-agent that made it; null while that agent is unknown.
+export function workdirTarget(event, fileIdOf) {
+  if (!event?.agentId) return { session: true };
+  const id = fileIdOf(event.agentId);
+  return id ? { agent: id } : null;
+}
+
+export function withTimeout(promise, msLimit) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${msLimit}ms`)), msLimit); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 // ── Runtime ───────────────────────────────────────────────────────────────────
 
 function logError(where, err, sessionId) {
   try {
-    mkdirSync(HUD_DIR, { recursive: true });
-    appendFileSync(join(HUD_DIR, "errors.jsonl"),
+    mkdirSync(HUD_DIR, { recursive: true, mode: 0o700 });
+    const file = join(HUD_DIR, "errors.jsonl");
+    try { if (statSync(file).size > ERROR_LOG_MAX_BYTES) renameSync(file, `${file}.1`); } catch { /* no log yet */ }
+    appendFileSync(file,
       JSON.stringify({ at: new Date().toISOString(), host: "copilot", session: sessionId, where, error: String(err?.message ?? err) }) + "\n");
   } catch { /* best-effort */ }
 }
@@ -149,17 +198,8 @@ async function main() {
       do {
         again = false;
         const requestedAt = Date.now();
-        const { tasks = [] } = (await session.rpc.tasks.list()) ?? {};
-        for (const entry of tasks.map(agentPatchFromTask)) {
-          if (entry && !((eventAt.get(entry[0]) ?? 0) > requestedAt)) apply(entry);
-        }
-        // An agent the runtime no longer lists can't still be running.
-        const listed = new Set(tasks.map((t) => t?.toolCallId));
-        for (const a of readAgents(sessionId)) {
-          if ((a.status === "running" || a.status === "idle") && !listed.has(a.id) && !((eventAt.get(a.id) ?? 0) > requestedAt) && a.mode === "background") {
-            updateAgent(sessionId, a.id, { status: "done", endedAt: a.endedAt ?? requestedAt });
-          }
-        }
+        const { tasks = [] } = (await withTimeout(session.rpc.tasks.list(), LIST_TIMEOUT_MS)) ?? {};
+        for (const entry of reconcilePatches(readAgents(sessionId), tasks, { eventAt, requestedAt })) apply(entry);
       } while (again);
     } catch (err) {
       logError("tasks.list", err, sessionId);
@@ -185,24 +225,27 @@ async function main() {
   // created shows up here though the shell stays in the starting checkout.
   const resolveWorktree = createWorktreeResolver({ cwd: process.cwd() });
   let sessionWorkdir = readSession(sessionId)?.workdir ?? null;
+  // agentId → agent file id. A miss is cached too (as null), so an unknown
+  // agent costs one directory read, not one per tool call; subagent.started
+  // clears it.
   const agentByAgentId = new Map();
   const agentWorkdir = new Map();
+  const fileIdOf = (agentId) => {
+    if (!agentByAgentId.has(agentId)) {
+      agentByAgentId.set(agentId, readAgents(sessionId).find((a) => a.agentId === agentId)?.id ?? null);
+    }
+    return agentByAgentId.get(agentId);
+  };
   function trackWorkdir(event) {
     const workdir = resolveWorktree(event.data?.toolName, event.data?.arguments);
-    if (!workdir) return;
-    if (!event.agentId) {
+    const target = workdir && workdirTarget(event, fileIdOf);
+    if (!target) return;
+    if (target.session) {
       if (workdir !== sessionWorkdir) writeSession(sessionId, { workdir });
       sessionWorkdir = workdir;
-      return;
-    }
-    let id = agentByAgentId.get(event.agentId);
-    if (!id) {
-      id = readAgents(sessionId).find((a) => a.agentId === event.agentId)?.id;
-      if (id) agentByAgentId.set(event.agentId, id);
-    }
-    if (id && agentWorkdir.get(id) !== workdir) {
-      updateAgent(sessionId, id, { workdir });
-      agentWorkdir.set(id, workdir);
+    } else if (agentWorkdir.get(target.agent) !== workdir) {
+      updateAgent(sessionId, target.agent, { workdir });
+      agentWorkdir.set(target.agent, workdir);
     }
   }
 
@@ -214,11 +257,12 @@ async function main() {
       if (event.type === "session.model_change" && !event.agentId) return void refreshModel();
       if (event.type === "assistant.usage") {
         const quota = quotaFromSnapshots(event.data?.quotaSnapshots);
-        if (quota) writeQuota("copilot", quota);
+        if (quota) writeQuota(sessionId, quota);
         return;
       }
       const entry = agentPatchFromEvent(event);
       if (!entry) return;
+      if (event.type === "subagent.started" && event.agentId) agentByAgentId.set(event.agentId, entry[0]);
       eventAt.set(entry[0], Date.now());
       apply(entry);
     } catch (err) { logError(event?.type, err, sessionId); }
@@ -226,6 +270,7 @@ async function main() {
   await Promise.all([reconcile(), refreshModel()]);
   // A reload or /restart joins mid-session: replay recent tool calls so the
   // worktrees show now, not after each agent's next tool call.
+  if (!isSafeId(sessionId)) return;
   const log = join(process.env.COPILOT_HOME ?? join(homedir(), ".copilot"), "session-state", sessionId, "events.jsonl");
   for (const event of toolStartsFromLog(readTail(log, REPLAY_BYTES))) {
     try { trackWorkdir(event); } catch (err) { logError("replay", err, sessionId); }
@@ -234,6 +279,7 @@ async function main() {
 
 // ── Selftest ──────────────────────────────────────────────────────────────────
 
+// @spec_id SPEC-3 @validates_req REQ-001 REQ-004 REQ-005
 async function selftest() {
   const failures = [];
   let total = 0;
@@ -246,10 +292,13 @@ async function selftest() {
   const [id, patch] = agentPatchFromEvent(started);
   check("started: keyed by toolCallId, running", id === "toolu_1" && patch.status === "running" && patch.name === "task3-wiring" &&
     patch.type === "general-purpose" && patch.mode === "background" && patch.startedAt === Date.parse(t0) && patch.agentId === "17d259d2");
-  check("completed: done", agentPatchFromEvent({ type: "subagent.completed", data: { toolCallId: "toolu_1" } })[1].status === "done");
+  const t1 = "2026-11-26T06:30:00.000Z";
+  const completed = agentPatchFromEvent({ type: "subagent.completed", timestamp: t1, data: { toolCallId: "toolu_1" } })[1];
+  check("completed: done, ended at the event time", completed.status === "done" && completed.endedAt === Date.parse(t1));
   check("completed: cancelled flag wins over done",
     agentPatchFromEvent({ type: "subagent.completed", data: { toolCallId: "toolu_1", cancelled: true } })[1].status === "cancelled");
-  check("failed: failed with error", agentPatchFromEvent({ type: "subagent.failed", data: { toolCallId: "x", error: "boom" } })[1].error === "boom");
+  const failed = agentPatchFromEvent({ type: "subagent.failed", timestamp: t1, data: { toolCallId: "x", error: "boom" } })[1];
+  check("failed: failed with error and end time", failed.status === "failed" && failed.error === "boom" && failed.endedAt === Date.parse(t1));
   check("events: other types and missing toolCallId ignored",
     agentPatchFromEvent({ type: "tool.execution_start", data: { toolCallId: "x" } }) === null &&
     agentPatchFromEvent({ type: "subagent.started", data: {} }) === null);
@@ -272,9 +321,11 @@ async function selftest() {
     chat: { entitlementRequests: -1, usedRequests: 0, isUnlimitedEntitlement: true },
     cfi_overage: { entitlementRequests: 20000, usedRequests: 0, resetDate: "2026-12-01T00:00:00Z" },
     premium_interactions: { entitlementRequests: 20000, usedRequests: 11720, resetDate: "2026-12-01T00:00:00Z" },
+    // More used than premium, so a "most used" rule alone would pick it.
+    other_limit: { entitlementRequests: 50000, usedRequests: 40000, resetDate: "2026-12-01T00:00:00Z" },
   };
   const q = quotaFromSnapshots(snaps);
-  check("quota: premium_interactions preferred", q.id === "premium_interactions" && q.used === 11720 && q.entitlement === 20000);
+  check("quota: premium_interactions preferred over a more-used limit", q.id === "premium_interactions" && q.used === 11720 && q.entitlement === 20000);
   check("quota: falls back to most-used limited", quotaFromSnapshots({ a: { entitlementRequests: 10, usedRequests: 1 }, b: { entitlementRequests: 10, usedRequests: 5 } }).id === "b");
   check("quota: unlimited or missing gives null", quotaFromSnapshots({ chat: snaps.chat }) === null && quotaFromSnapshots(undefined) === null);
 
@@ -286,12 +337,47 @@ async function selftest() {
   check("workdir: path from file tools and search paths",
     pathFromTool("edit", { path: "/p/f.js" }) === "/p/f.js" && pathFromTool("glob", { paths: ["/q", "/r"] }) === "/q" &&
     pathFromTool("grep", { paths: "/g" }) === "/g" && pathFromTool("sql", { query: "x" }) === null);
+  // Real, existing directories, so each lookup reaches the git step.
+  const here = process.cwd();
+  const tmp = realpathSync(tmpdir());
   const fakeGit = (tops) => (dir) => tops[dir] ?? null;
-  const tmp = process.env.TMPDIR?.replace(/\/$/, "") || "/tmp";
-  const resolveWt = createWorktreeResolver({ cwd: tmp, git: fakeGit({
-    [tmp]: { top: tmp, common: "/repo/.git" }, "/": { top: "/other", common: "/other/.git" } }) });
+  const sameRepo = createWorktreeResolver({ cwd: here, git: fakeGit({
+    [here]: { top: here, common: "/repo/.git" }, [tmp]: { top: tmp, common: "/repo/.git" } }) });
+  const otherRepo = createWorktreeResolver({ cwd: here, git: fakeGit({
+    [here]: { top: here, common: "/repo/.git" }, [tmp]: { top: tmp, common: "/other/.git" } }) });
+  const noRepo = createWorktreeResolver({ cwd: here, git: fakeGit({ [tmp]: { top: tmp, common: "/other/.git" } }) });
   check("workdir: a worktree of the same repository resolves, another repository does not",
-    resolveWt("view", { path: tmp }) === tmp && resolveWt("view", { path: "/" }) === null);
+    sameRepo("view", { path: tmp }) === tmp && otherRepo("view", { path: tmp }) === null);
+  check("workdir: a session not started in a repository follows none", noRepo("view", { path: tmp }) === null);
+
+  const agentsNow = [
+    { id: "bg-run", status: "running", mode: "background", startedAt: 1 },
+    { id: "sync-run", status: "running", mode: "sync", startedAt: 1 },
+    { id: "fresh", status: "running", mode: "background", startedAt: 1 },
+    { id: "was-failed", status: "failed", mode: "background", startedAt: 1, error: "boom" },
+    { id: "was-cancelled", status: "cancelled", mode: "background", startedAt: 1 },
+  ];
+  const listing = [
+    { type: "agent", id: "a", toolCallId: "was-failed", status: "completed", startedAt: t1, completedAt: t1 },
+    { type: "agent", id: "b", toolCallId: "was-cancelled", status: "completed", startedAt: t1, completedAt: t1 },
+  ];
+  const patches = new Map(reconcilePatches(agentsNow, listing, { eventAt: new Map([["fresh", 2000]]), requestedAt: 1000 }));
+  check("reconcile: an unlisted background agent is done; sync agents and newer events are left alone",
+    patches.get("bg-run")?.status === "done" && patches.get("bg-run").endedAt === 1000 && !patches.has("sync-run") && !patches.has("fresh"));
+  check("reconcile: failed and cancelled are not downgraded, error and start time kept",
+    patches.get("was-failed")?.status === undefined && !("error" in patches.get("was-failed")) && !("startedAt" in patches.get("was-failed")) &&
+    patches.get("was-cancelled")?.status === undefined);
+  const resumed = new Map(reconcilePatches([{ id: "r", status: "idle", mode: "background", startedAt: 1, endedAt: 5 }],
+    [{ type: "agent", id: "a", toolCallId: "r", status: "running", startedAt: t0 }], { requestedAt: 10 }));
+  check("reconcile: an idle agent resumed by write_agent is running again", resumed.get("r").status === "running" && resumed.get("r").endedAt === null);
+
+  const known = (agentId) => ({ "agent-1": "toolu_9" })[agentId] ?? null;
+  check("route: a main-agent call sets the session, a sub-agent call its own file, an unknown agent nothing",
+    workdirTarget({ data: {} }, known).session === true && workdirTarget({ agentId: "agent-1" }, known).agent === "toolu_9" &&
+    workdirTarget({ agentId: "agent-2" }, known) === null);
+  let timedOut = false;
+  try { await withTimeout(new Promise(() => {}), 20); } catch { timedOut = true; }
+  check("tasks.list: a hung call times out", timedOut && (await withTimeout(Promise.resolve(7), 20)) === 7);
 
   const logChunk = 'ype":"tool.execution_start","data":{"toolName":"x"}}\n' +
     JSON.stringify({ type: "tool.execution_start", agentId: "a1", data: { toolName: "bash", arguments: { command: "cd /w" } } }) + "\n" +

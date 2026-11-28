@@ -242,47 +242,26 @@ echo ""
 # scripts/hud/statusline.mjs renders it; extensions/private-ai-harness-hud (loaded
 # live with the plugin) records sub-agents and quota. It replaces copilot-hud,
 # whose upstream left its agent-status, cross-session and SDK-rename bugs
-# unfixed (griches/copilot-hud#16, #17, #18), so that plugin is removed here.
+# unfixed (griches/copilot-hud#16, #17, #18).
 echo "7. HUD status line"
-if ! check_cmd node; then
-  warn "node not found — the HUD needs Node.js 18+; skipping"
-else
-  # Icons come from Codicons in a Nerd Font; the icon-only Symbols Nerd Font
-  # sits behind any text font as a fallback. Without it the HUD uses Unicode.
-  HUD_ICONS=unicode
-  if ls "$HOME/Library/Fonts"/SymbolsNerdFont* &>/dev/null \
-     || { check_cmd brew && brew install --cask font-symbols-only-nerd-font &>/dev/null; }; then
-    HUD_ICONS=nerd
-    ok "Symbols Nerd Font present — HUD icons on"
-    info "VS Code: set \"terminal.integrated.fontFamily\": \"<your font>, Symbols Nerd Font Mono\""
-  fi
-  python3 "$REPO_ROOT/scripts/install/set-statusline.py" --settings "$SETTINGS_FILE" \
-    --command "node \"$REPO_ROOT/scripts/hud/statusline.mjs\" --icons $HUD_ICONS" --refresh 5 \
-    && ok "status line → scripts/hud/statusline.mjs" \
-    || warn "could not update statusLine in $SETTINGS_FILE"
+source "$REPO_ROOT/scripts/install/hud.sh"
+install_hud "$SETTINGS_FILE"
+# copilot-hud is only ever disabled here, never uninstalled: a session that is
+# still open keeps its hooks loaded and rejects every tool call once their
+# scripts are deleted, and an open session cannot be detected reliably (npm
+# installs run as node, VS Code runs its own Copilot runtime).
+if [[ "$HUD_SET" == 1 ]] && copilot plugin list 2>/dev/null | grep -q 'copilot-hud@copilot-hud'; then
+  copilot plugin disable copilot-hud@copilot-hud &>/dev/null \
+    && ok "copilot-hud disabled for new sessions" \
+    || warn "copilot-hud disable failed — run: copilot plugin disable copilot-hud@copilot-hud"
+  info "Once no Copilot session is open: copilot plugin uninstall copilot-hud@copilot-hud"
 fi
-# A running session keeps copilot-hud's hooks loaded and rejects every tool
-# call once their scripts are deleted. So while any Copilot CLI process runs,
-# only disable the plugin (files stay, new sessions skip it); a re-run with no
-# session open removes it.
-if copilot plugin list 2>/dev/null | grep -q 'copilot-hud@copilot-hud'; then
-  if pgrep -x copilot &>/dev/null; then
-    copilot plugin disable copilot-hud@copilot-hud &>/dev/null \
-      && ok "copilot-hud disabled for new sessions" \
-      || warn "copilot-hud disable failed — run: copilot plugin disable copilot-hud@copilot-hud"
-    warn "Copilot CLI is running, so copilot-hud was disabled, not removed."
-    warn "Restart open Copilot sessions, then re-run this installer to remove it."
-  else
-    copilot plugin uninstall copilot-hud@copilot-hud \
-      && ok "copilot-hud plugin removed" \
-      || warn "copilot-hud uninstall failed — run: copilot plugin uninstall copilot-hud@copilot-hud"
-    copilot plugin marketplace remove copilot-hud &>/dev/null && ok "copilot-hud marketplace removed" || true
-  fi
+if [[ "$HUD_SET" == 1 ]]; then
+  # Files /copilot-hud:setup left outside the plugin. None is a hook, so an
+  # open session survives their removal.
+  rm -rf "$COPILOT_HOME/extensions/copilot-hud" "$COPILOT_HOME/hud-state"
+  rm -f "$COPILOT_HOME/copilot-hud.sh" "$COPILOT_HOME/hud-state.json" "$COPILOT_HOME/hud-quota.json" "$COPILOT_HOME/hud-probe.jsonl"
 fi
-# Files /copilot-hud:setup left behind. Its user extension is not a hook, so a
-# running session survives its removal.
-rm -rf "$COPILOT_HOME/extensions/copilot-hud" "$COPILOT_HOME/hud-state"
-rm -f "$COPILOT_HOME/copilot-hud.sh" "$COPILOT_HOME/hud-state.json" "$COPILOT_HOME/hud-quota.json" "$COPILOT_HOME/hud-probe.jsonl"
 echo ""
 
 # ── 8. Audio feedback (hooks) ─────────────────────────────────────────────────

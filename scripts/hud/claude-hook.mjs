@@ -12,6 +12,7 @@
 // Only Claude-shaped payloads (snake_case session_id + hook_event_name) are
 // handled: Copilot CLI also reads plugin hooks but sends camelCase payloads,
 // and its extension already records its agents.
+// @spec_id SPEC-3 @req_id REQ-006
 // Selftest: node claude-hook.mjs --selftest
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,6 +71,7 @@ function reconcile(sid, tasks, now, dir) {
   }
 }
 
+// @spec_id SPEC-3 @validates_req REQ-006
 function selftest() {
   const failures = [];
   let total = 0;
@@ -90,11 +92,15 @@ function selftest() {
     const resumed = readAgent("c1", "a1", dir);
     check("resume: running again, keeps name and first start", resumed.status === "running" && resumed.startedAt === 1000 &&
       resumed.endedAt === null && resumed.name === "Find auth code");
+    // "sh" is a known agent id here, so only the type filter keeps its shell task out.
+    handle({ ...base, hook_event_name: "SubagentStart", agent_id: "sh", agent_type: "Explore" }, { now: 9100, dir });
     handle({ ...base, hook_event_name: "Stop", background_tasks: [
-      { id: "a1", type: "subagent", status: "killed" }, { id: "zz", type: "subagent", status: "running" }, { id: "sh", type: "shell", status: "running" }] },
+      { id: "a1", type: "subagent", status: "killed" }, { id: "zz", type: "subagent", status: "running" }, { id: "sh", type: "shell", status: "completed" }] },
     { now: 9500, dir });
-    check("stop: background_tasks status applied to known agents only",
-      readAgent("c1", "a1", dir).status === "cancelled" && readAgent("c1", "zz", dir) === null && readAgent("c1", "sh", dir) === null);
+    check("stop: a killed agent is cancelled with an end time",
+      readAgent("c1", "a1", dir).status === "cancelled" && readAgent("c1", "a1", dir).endedAt === 9500);
+    check("stop: unknown agents and shell tasks are not recorded",
+      readAgent("c1", "zz", dir) === null && readAgent("c1", "sh", dir).status === "running");
     handle({ sessionId: "c1", hookEventName: "subagentStart", agentId: "cp1" }, { dir });
     handle({ session_id: "c1", agent_id: "x" }, { dir });
     check("copilot-shaped or untagged payloads ignored", readAgent("c1", "cp1", dir) === null && readAgent("c1", "x", dir) === null);

@@ -495,27 +495,12 @@ echo ""
 
 # ── 19. HUD status line ──────────────────────────────────────────────────────
 # Same renderer as Copilot (scripts/hud/statusline.mjs); the plugin's
-# hooks/hud.json records sub-agents. It supersedes session-optimizer's
-# statusline plugin, which is removed when present.
+# hooks/hud.json records sub-agents. Once it is the status line, the
+# session-optimizer statusline plugin it supersedes is removed.
 echo "19. HUD status line"
-if ! check_cmd node; then
-  warn "node not found — the HUD needs Node.js 18+; skipping"
-else
-  # Icons come from Codicons in a Nerd Font; the icon-only Symbols Nerd Font
-  # sits behind any text font as a fallback. Without it the HUD uses Unicode.
-  HUD_ICONS=unicode
-  if ls "$HOME/Library/Fonts"/SymbolsNerdFont* &>/dev/null \
-     || { check_cmd brew && brew install --cask font-symbols-only-nerd-font &>/dev/null; }; then
-    HUD_ICONS=nerd
-    ok "Symbols Nerd Font present — HUD icons on"
-    info "VS Code: set \"terminal.integrated.fontFamily\": \"<your font>, Symbols Nerd Font Mono\""
-  fi
-  python3 "$REPO_ROOT/scripts/install/set-statusline.py" --settings "$HOME/.claude/settings.json" \
-    --command "node \"$REPO_ROOT/scripts/hud/statusline.mjs\" --icons $HUD_ICONS" --refresh 5 \
-    && ok "status line → scripts/hud/statusline.mjs" \
-    || warn "could not update statusLine in ~/.claude/settings.json"
-fi
-if check_cmd claude && claude plugin list 2>/dev/null | grep -q 'statusline@session-optimizer-marketplace'; then
+source "$REPO_ROOT/scripts/install/hud.sh"
+install_hud "$HOME/.claude/settings.json"
+if [[ "$HUD_SET" == 1 ]] && check_cmd claude && claude plugin list 2>/dev/null | grep -q 'statusline@session-optimizer-marketplace'; then
   claude plugin uninstall statusline@session-optimizer-marketplace \
     && ok "session-optimizer statusline plugin removed" \
     || warn "uninstall failed — run: claude plugin uninstall statusline@session-optimizer-marketplace"

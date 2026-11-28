@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // private-ai-harness HUD — host-neutral status line.
+// @spec_id SPEC-3 @req_id REQ-002 REQ-003 REQ-005 REQ-006 REQ-007 REQ-009
 //
 // Set as the host's status-line command; the host pipes session JSON on stdin:
 //   Copilot CLI  settings.json  "statusLine": {"type": "command", "command": "node <repo>/scripts/hud/statusline.mjs"}
@@ -22,13 +23,13 @@
 // Preview:  node statusline.mjs --preview   (every state, this terminal's colours)
 // Selftest: node statusline.mjs --selftest
 import { execFileSync } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isatty, WriteStream } from "node:tty";
 import { fileURLToPath } from "node:url";
 import { isElsewhere } from "./workdir.mjs";
-import { HUD_DIR, newerQuota, readAgents, readQuota, readSession, updateAgent, writeQuota, writeSession } from "./state.mjs";
+import { HUD_DIR, newerQuota, pruneStaleSessions, readAgents, readQuota, readSession, updateAgent, writeQuota, writeSession } from "./state.mjs";
 
 const BAR_CELLS = 10;
 const GIT_TIMEOUT_MS = 800;
@@ -36,7 +37,25 @@ const GIT_TIMEOUT_MS = 800;
 // ── Formatting ────────────────────────────────────────────────────────────────
 
 const ANSI = /\x1b\[[0-9;]*m/g;
-export const visibleLength = (s) => [...s.replace(ANSI, "")].length;
+
+// Terminal cells for one code point: East Asian wide and emoji take two.
+const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1f64f}\u{1f900}-\u{1f9ff}\u{20000}-\u{3fffd}]/u;
+const cells = (ch) => (WIDE.test(ch) ? 2 : 1);
+export const visibleLength = (s) => [...s.replace(ANSI, "")].reduce((n, ch) => n + cells(ch), 0);
+
+// Text from the host, the agent or git reaches the user's terminal, so it may
+// carry no control characters: OSC/CSI/other escape sequences are dropped and
+// every remaining C0, DEL and C1 character becomes a space. Without this a
+// sub-agent named "x\x1b]52;c;…\x07" could write the clipboard.
+export function clean(value, max = 120) {
+  if (value == null) return null;
+  const s = String(value)
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g, "")
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\x1b[@-_]/g, "")
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+  return [...s].slice(0, max).join("");
+}
 
 // Colour by role in four visibility tiers, so what needs attention reads first:
 //   1 act on it   bold, state colour       ctx %, quota %, running/failed agents
@@ -54,7 +73,7 @@ export const THEME = Object.freeze({
   // amber, rose), so no two segments read alike.
   model: ["#82b6f0", "34"], // azure
   branch: ["#86dcbf", "36"], // mint
-  title: ["#f2b6c2", "95"], // rose-pink: session name
+  title: ["#f2b6c2", "97"], // rose-pink: session name (16 colours have no non-purple pink)
   time: ["#d3c49c", "93"], // sand: elapsed
   credits: ["#f4a283", "91"], // coral: money
   ok: ["#94d3a2", "32"],
@@ -156,14 +175,15 @@ function bar(pct, col) {
 // Cuts to `max` visible columns, keeping escape sequences intact.
 export function truncate(s, max) {
   if (!(max > 0) || visibleLength(s) <= max) return s;
+  const reset = s.includes("\x1b[") ? "\x1b[0m" : "";
   let out = "";
   let seen = 0;
   for (const part of s.split(/(\x1b\[[0-9;]*m)/)) {
     if (ANSI.test(part)) { ANSI.lastIndex = 0; out += part; continue; }
     for (const ch of part) {
-      if (seen >= max - 1) return `${out}…\x1b[0m`;
+      if (seen + cells(ch) > max - 1) return `${out}…${reset}`;
       out += ch;
-      seen += 1;
+      seen += cells(ch);
     }
   }
   return out;
@@ -198,12 +218,12 @@ export function normalize(input) {
     host,
     sessionId: s.session_id ?? null,
     cwd: s.workspace?.current_dir ?? s.cwd ?? process.cwd(),
-    model: (m.id ?? m.display_name ?? "").replace(/^claude-/, "") || null,
-    effort,
-    sessionName: s.session_name ?? null,
+    model: clean(m.id ?? m.display_name ?? "", 40)?.replace(/^claude-/, "") || null,
+    effort: clean(effort, 16),
+    sessionName: clean(s.session_name, 80),
     durationMs: s.cost?.total_duration_ms ?? null,
     ctx: limit ? { used, limit, pct } : null,
-    credits: s.ai_used?.formatted ?? (typeof usd === "number" ? `$${usd.toFixed(2)}` : null),
+    credits: clean(s.ai_used?.formatted, 16) ?? (typeof usd === "number" ? `$${usd.toFixed(2)}` : null),
     // Claude subscription windows; resets_at is epoch seconds.
     limits: [["5h", s.rate_limits?.five_hour], ["7d", s.rate_limits?.seven_day]]
       .filter(([, l]) => typeof l?.used_percentage === "number")
@@ -213,7 +233,8 @@ export function normalize(input) {
 
 export function gitStatus(cwd) {
   try {
-    const out = execFileSync("git", ["-C", cwd, "status", "--porcelain=v2", "--branch", "--untracked-files=no"],
+    // fsmonitor off: a repository's config must not get to start a process here.
+    const out = execFileSync("git", ["-c", "core.fsmonitor=false", "-C", cwd, "status", "--porcelain=v2", "--branch", "--untracked-files=no"],
       { encoding: "utf8", timeout: GIT_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"] });
     let branch = null;
     let oid = null;
@@ -224,7 +245,7 @@ export function gitStatus(cwd) {
       else if (line && !line.startsWith("#")) dirty = true;
     }
     if (branch === "(detached)") branch = oid ? oid.slice(0, 7) : "detached";
-    return branch ? { branch, dirty } : null;
+    return branch ? { branch: clean(branch, 60), dirty } : null;
   } catch { return null; }
 }
 
@@ -247,9 +268,10 @@ export const ICONS = Object.freeze({
 });
 
 export function iconSet(argv = process.argv, env = process.env) {
-  const flag = argv.find((a) => a.startsWith("--icons="))?.slice(8) ?? argv[argv.indexOf("--icons") + 1];
+  const at = argv.indexOf("--icons");
+  const flag = argv.find((a) => a.startsWith("--icons="))?.slice(8) ?? (at >= 0 ? argv[at + 1] : undefined);
   const pick = (flag ?? env.PRIVATE_AI_HARNESS_HUD_ICONS ?? "").toLowerCase();
-  if (ICONS[pick]) return ICONS[pick];
+  if (Object.hasOwn(ICONS, pick)) return ICONS[pick];
   // Ghostty ships the Nerd Font symbols built in.
   return env.TERM_PROGRAM === "ghostty" ? ICONS.nerd : ICONS.unicode;
 }
@@ -258,7 +280,7 @@ export function iconSet(argv = process.argv, env = process.env) {
 const withIcon = (icon, text) => (icon ? `${icon} ${text}` : text);
 
 // The worktree folder an agent works in, when it is not the shell's checkout.
-const worktreeTag = (dir, col, ic) => ` ${col.dim(ic.worktree)} ${col.muted(basename(dir))}`;
+const worktreeTag = (dir, col, ic) => ` ${col.dim(ic.worktree)} ${col.muted(clean(basename(dir), 40))}`;
 
 const EFFORT_COST = { xhigh: "credits", max: "credits", high: "model" };
 
@@ -305,13 +327,14 @@ function usageLine(n, quota, now, col, ic = ICONS.unicode) {
 }
 
 const ORDER = { running: 0, idle: 1, failed: 2, cancelled: 2, done: 2 };
+const rank = (a) => (Object.hasOwn(ORDER, a.status) ? ORDER[a.status] : 3);
 
 // Running agents, then idle and finished ones within `recentMs` of stopping
 // (an idle agent with no known stop time stays), newest first.
 export function visibleAgents(agents, now, recentMs) {
   return agents
     .filter((a) => a.status === "running" || (a.endedAt ? now - a.endedAt <= recentMs : a.status === "idle"))
-    .sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) ||
+    .sort((a, b) => rank(a) - rank(b) ||
       (a.status === "running" ? (a.startedAt ?? 0) - (b.startedAt ?? 0) : (b.endedAt ?? 0) - (a.endedAt ?? 0)));
 }
 
@@ -319,7 +342,7 @@ export function visibleAgents(agents, now, recentMs) {
 // agents started together never share one. The state icon carries the state
 // colour; a stopped agent keeps its colour but faded toward the background.
 export const AGENT_HUES = Object.freeze([
-  ["#82b6f0", "94"], ["#c4dc8c", "92"], ["#f2b6c2", "95"], ["#86d4e4", "96"],
+  ["#82b6f0", "94"], ["#c4dc8c", "92"], ["#f2b6c2", "91"], ["#86d4e4", "96"],
   ["#ecd08a", "93"], ["#86dcbf", "36"], ["#f2bf8f", "33"], ["#d3c49c", "37"],
 ]);
 
@@ -330,19 +353,23 @@ export function agentHues(allAgents) {
   return new Map(order.map((a, i) => [a.id, AGENT_HUES[i % AGENT_HUES.length]]));
 }
 
+// Names longer than this break the column instead of pushing every row right.
+export const NAME_WIDTH_MAX = 28;
 const STATE_ROLE = { running: "warn", idle: "idle", done: "ok", failed: "danger", cancelled: "dim" };
 
 // One agent per row: state icon, name (in its own colour, padded so the
 // columns line up), type, worktree, then time or state.
 function agentText(a, now, col, cwd, ic, hue, nameWidth) {
   const faded = a.status !== "running" && a.status !== "failed";
-  const name = `${a.name ?? "agent"}${a.parentId ? " ↳" : ""}`;
-  const padded = name + " ".repeat(Math.max(0, nameWidth - [...name].length));
+  const name = `${clean(a.name, 40) || "agent"}${a.parentId ? " ↳" : ""}`;
+  const padded = name + " ".repeat(Math.max(0, nameWidth - visibleLength(name)));
   const label = faded ? col.hue(hue ?? AGENT_HUES[0], true)(padded) : col.bold(col.hue(hue ?? AGENT_HUES[0])(padded));
-  const type = `${a.type && a.type !== a.name ? ` ${col.dim(`[${a.type}]`)}` : ""}${isElsewhere(a.workdir, cwd) ? worktreeTag(a.workdir, col, ic) : ""}`;
+  const type = `${a.type && a.type !== a.name ? ` ${col.dim(`[${clean(a.type, 32)}]`)}` : ""}${isElsewhere(a.workdir, cwd) ? worktreeTag(a.workdir, col, ic) : ""}`;
   const took = duration((a.endedAt ?? now) - (a.startedAt ?? now));
-  const tail = { running: col.muted(took), idle: col.dim("idle"), failed: col.bold(col.danger("failed")), cancelled: col.dim("cancelled") }[a.status] ?? col.dim(took);
-  return `${col[STATE_ROLE[a.status] ?? "ok"](ic[a.status] ?? ic.done)} ${label}${type} ${tail}`;
+  const tails = { running: col.muted(took), idle: col.dim("idle"), failed: col.bold(col.danger("failed")), cancelled: col.dim("cancelled") };
+  const tail = Object.hasOwn(tails, a.status) ? tails[a.status] : col.dim(took);
+  const st = Object.hasOwn(STATE_ROLE, a.status) ? a.status : "done";
+  return `${col[STATE_ROLE[st]](ic[st])} ${label}${type} ${tail}`;
 }
 
 // A summary row (counts by state), then one row per agent under a tree
@@ -354,7 +381,7 @@ function agentsLines(agents, hues, now, width, col, cwd, ic, maxRows) {
   const summary = ["running", "idle", "failed", "cancelled", "done"].filter((st) => counts[st])
     .map((st) => `${col[STATE_ROLE[st]](ic[st])} ${col.muted(`${counts[st]} ${st}`)}`).join(col.faint(" · "));
   const shown = agents.slice(0, maxRows);
-  const nameWidth = Math.min(28, Math.max(...shown.map((a) => [...(a.name ?? "agent")].length + (a.parentId ? 2 : 0))));
+  const nameWidth = Math.min(NAME_WIDTH_MAX, Math.max(...shown.map((a) => visibleLength(clean(a.name, 40) || "agent") + (a.parentId ? 2 : 0))));
   const hidden = agents.length - shown.length;
   const rows = shown.map((a, i) => {
     const last = i === shown.length - 1 && !hidden;
@@ -374,7 +401,7 @@ export function render(input, { now = Date.now(), width, depth = "none", icons =
   const worktree = isElsewhere(session?.workdir, n.cwd) ? session.workdir : null;
   if (git === undefined) git = gitStatus(worktree ?? n.cwd);
   if (git && worktree) git = { ...git, worktree };
-  const quota = readQuota(n.host, dir);
+  const quota = readQuota(n.sessionId, dir);
   const all = readAgents(n.sessionId, dir);
   const agents = visibleAgents(all, now, recentMs);
   return [
@@ -433,7 +460,7 @@ function preview() {
   try {
     const now = Date.now();
     const min = 60_000;
-    writeQuota("copilot", { used: 12_480, entitlement: 20_000, resetDate: new Date(now + 3 * 86_400_000).toISOString() }, dir);
+    writeQuota("preview", { used: 12_480, entitlement: 20_000, resetDate: new Date(now + 3 * 86_400_000).toISOString() }, dir);
     const agents = [
       ["reviewer", "explore", "running", 2 * min, null],
       ["planner", "general-purpose", "idle", 9 * min, min],
@@ -458,6 +485,7 @@ function preview() {
 
 // ── Selftest ──────────────────────────────────────────────────────────────────
 
+// @spec_id SPEC-3 @validates_req REQ-002 REQ-003 REQ-004 REQ-005 REQ-006 REQ-007 REQ-009
 function selftest() {
   const failures = [];
   let total = 0;
@@ -493,11 +521,14 @@ function selftest() {
     check("format: truncate keeps visible width and closes colour",
       visibleLength(truncate(colored, 4)) === 4 && truncate(colored, 4).endsWith("\x1b[0m") && truncate("abc", 10) === "abc");
 
-    writeQuota("copilot", { id: "premium_interactions", used: 11_720, entitlement: 20_000, resetDate: "2026-12-01T00:00:00Z" }, dir);
-    writeQuota("copilot", { id: "premium_interactions", used: 11_700, entitlement: 20_000, resetDate: "2026-12-01T00:00:00Z" }, dir);
-    check("quota: an older snapshot from another session never lowers usage", readQuota("copilot", dir).used === 11_720);
-    check("quota: a new billing period resets usage",
+    writeQuota("s1", { id: "premium_interactions", used: 11_720, entitlement: 20_000, resetDate: "2026-12-01T00:00:00Z" }, dir);
+    writeQuota("s1", { id: "premium_interactions", used: 11_700, entitlement: 20_000, resetDate: "2026-12-01T00:00:00Z" }, dir);
+    check("quota: an out-of-order older snapshot never lowers usage", readQuota("s1", dir).used === 11_720);
+    writeQuota("s2", { used: 300, entitlement: 20_000, resetDate: "2026-12-01T00:00:00Z" }, dir);
+    check("quota: each session keeps its own account's quota", readQuota("s2", dir).used === 300 && readQuota("s1", dir).used === 11_720);
+    check("quota: a later billing period replaces, an earlier one never does",
       newerQuota({ used: 19_000, resetDate: "2026-12-01T00:00:00Z" }, { used: 20, resetDate: "2027-01-01T00:00:00Z" }) &&
+      !newerQuota({ used: 20, resetDate: "2027-01-01T00:00:00Z" }, { used: 19_000, resetDate: "2026-12-01T00:00:00Z" }) &&
       newerQuota(null, { used: 1 }));
     const min = 60_000;
     updateAgent("s1", "t1", { name: "reviewer", type: "explore", status: "running", startedAt: now - 2 * min }, dir);
@@ -524,10 +555,17 @@ function selftest() {
     const wtOut = render(copilot, { now, dir, git: { branch: "feat/task", dirty: false } }).split("\n");
     check("worktree: branch and folder of the tree the agent works in",
       wtOut[0].includes("⎇ feat/task ⌂ repo-task-wt") && wtOut[3].includes("● reviewer [explore] ⌂ repo-task-wt 2m"));
-    writeSession("s1", { workdir: copilot.cwd }, dir);
-    updateAgent("s1", "t1", { workdir: null }, dir);
+    // Real directories: the tag must come from comparing the workdir with the
+    // shell's checkout, not from the workdir missing on disk.
+    const home = join(dir, "repo-main");
+    mkdirSync(join(home, "sub"), { recursive: true });
+    writeSession("s1", { workdir: home }, dir);
+    updateAgent("s1", "t1", { workdir: home }, dir);
     check("worktree: no tag when the agent works in the shell's own checkout",
-      !render(copilot, { now, dir, git: { branch: "main", dirty: false } }).includes("⌂"));
+      !render({ ...copilot, cwd: home }, { now, dir, git: { branch: "main", dirty: false } }).includes("⌂") &&
+      !render({ ...copilot, cwd: join(home, "sub") }, { now, dir, git: { branch: "main", dirty: false } }).includes("⌂") &&
+      render({ ...copilot, cwd: wt }, { now, dir, git: { branch: "main", dirty: false } }).includes("⌂ repo-main"));
+    updateAgent("s1", "t1", { workdir: null }, dir);
     check("session file merges: effort survives a workdir write", readSession("s1", dir)?.effort === "xhigh");
     check("render: header", out[0] === "opus-5.5 high │ PersonalCode/WallpaperMachine │ ⎇ main* │ Sync repo │ 10m");
     check("render: usage line without token counters",
@@ -575,8 +613,87 @@ function selftest() {
     check("agents: a running name is full colour, a stopped one the same hue faded",
       lines[3].includes(sgr(reviewerHex)) && lines[4].includes(sgr(mix(plannerHex, "#1e1e1e", 0.45))) && !lines[4].includes(sgr(plannerHex)) &&
       mix("#82b6f0", "#1e1e1e", 0.45) === "#557292" && mix("#000000", "#ffffff", 1) === "#ffffff");
-    check("render: unsafe session id reads nothing", readAgents("../s1", dir).length === 0);
+    // "s1/../s1" resolves to the real s1 directory, so only the id check stops it.
+    check("render: unsafe session id reads and writes nothing",
+      readAgents("s1/../s1", dir).length === 0 && readAgents("s1", dir).length > 0 &&
+      updateAgent("s1/../s1", "x", { name: "n" }, dir) === null && updateAgent("s1", "../x", {}, dir) === null);
     check("git: outside a repo gives null", gitStatus(dir) === null);
+    const repo = join(dir, "git-repo");
+    mkdirSync(repo);
+    const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { stdio: "ignore" });
+    git("init", "-q", "-b", "feat/hud-test");
+    writeFileSync(join(repo, "f.txt"), "a");
+    git("add", "f.txt");
+    git("commit", "-q", "-m", "init");
+    const cleanTree = gitStatus(repo);
+    writeFileSync(join(repo, "f.txt"), "b");
+    const dirtyTree = gitStatus(repo);
+    writeFileSync(join(repo, "new.txt"), "untracked");
+    check("git: branch read from the repository; tracked edits mark it dirty, untracked files do not",
+      cleanTree?.branch === "feat/hud-test" && cleanTree.dirty === false && dirtyTree?.dirty === true &&
+      gitStatus(repo)?.dirty === true);
+    git("checkout", "-q", "--", "f.txt");
+    check("git: untracked files alone leave the tree clean", gitStatus(repo)?.dirty === false);
+    const wtHeader = render({ ...copilot, cwd: home }, { now, dir: (writeSession("s1", { workdir: repo }, dir), dir) }).split("\n")[0];
+    check("worktree: the header reads the branch from the worktree itself", wtHeader.includes("⎇ feat/hud-test ⌂ git-repo"));
+
+    const pruneDir = join(dir, "prune");
+    const aged = (name, files, days) => {
+      const p = join(pruneDir, name);
+      mkdirSync(p, { recursive: true });
+      for (const f of files) writeFileSync(join(p, f), "{}");
+      const t = (now - days * 86_400_000) / 1000;
+      utimesSync(p, t, t);
+    };
+    aged("old-session", ["session.json"], 8);
+    aged("new-session", ["session.json"], 1);
+    aged("keepalive-off", ["some-session-id"], 30);
+    aged("repo-like", ["session.json", ".git"], 30);
+    const removed = pruneStaleSessions(now, pruneDir);
+    check("prune: only session directories older than 7 days are removed",
+      removed === 1 && !existsSync(join(pruneDir, "old-session")) && existsSync(join(pruneDir, "new-session")) &&
+      existsSync(join(pruneDir, "keepalive-off")) && existsSync(join(pruneDir, "repo-like")));
+
+    const t = (id, status, startedAt, endedAt = null) => ({ id, name: id, status, startedAt, endedAt });
+    const order = visibleAgents([t("late", "running", 5), t("early", "running", 1), t("idle", "idle", 0),
+      t("f", "failed", 0, now - 1000), t("d", "done", 0, now - 500)], now, 120_000).map((a) => a.id);
+    check("agents: running oldest first, then idle, then stopped newest first",
+      order.join(",") === "early,late,idle,d,f");
+    check("agents: the recent window keeps an agent stopped exactly 120 s ago and drops one a millisecond older",
+      visibleAgents([t("edge", "done", 0, now - 120_000), t("gone", "done", 0, now - 120_001)], now, 120_000).map((a) => a.id).join() === "edge");
+    const many = Array.from({ length: 9 }, (_, i) => t(`a${i}`, "running", i));
+    const wrap = agentHues(many);
+    check("agents: the ninth agent wraps to the first hue", wrap.get("a8") === AGENT_HUES[0] && wrap.get("a7") === AGENT_HUES[7]);
+    updateAgent("cap", "long", { name: "n".repeat(40), status: "running", startedAt: now }, dir);
+    updateAgent("cap", "short", { name: "ab", status: "failed", startedAt: now, endedAt: now }, dir);
+    const capRows = render({ session_id: "cap", cwd: home }, { now, dir, git: null }).split("\n");
+    check("agents: names pad to the longest, capped at 28 cells; a failed agent shows in red text",
+      capRows.some((r) => r.includes(`✗ ab${" ".repeat(NAME_WIDTH_MAX - 2)} failed`)));
+
+    const evil = `evil\x1b]52;c;cHduZWQ=\x07\nINJECTED\u009b31m\x1b[2J`;
+    updateAgent("inj", "x", { name: evil, type: "t\x07ype", status: "running", startedAt: now }, dir);
+    const injected = render({ session_id: "inj", cwd: home, session_name: evil, model: { id: evil } }, { now, dir, depth: "truecolor", git: null });
+    check("text: escape sequences and C0/C1 controls from names never reach the terminal",
+      !/\x1b\]|\x07|\u009b|\x1b\[2J|\n.*\nINJECTED/.test(injected) && injected.split("\n").length === 3 &&
+      clean(evil) === "evil INJECTED 31m" && clean(null) === null);
+    check("width: wide characters count two cells and lines still fit",
+      visibleLength("界a") === 3 && render({ ...copilot, session_name: "会话名称很长的标题会话名称很长的标题会话名称" }, { now, dir, width: 50, git: null })
+        .split("\n").every((l) => visibleLength(l) <= 50));
+    check("width: a cut line under NO_COLOR carries no escape", !truncate("abcdef", 4).includes("\x1b"));
+    const hsl = (hex) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b); const d = mx - mn;
+      let h = 0;
+      if (d) h = (mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+      return [(h + 360) % 360, d / (1 - Math.abs(mx + mn - 1)) || 0];
+    };
+    const palettes = [...Object.values(THEME), ...PROJECT_HUES, ...AGENT_HUES];
+    check("colour: no purple, in 24-bit hues or 16-colour fallbacks",
+      palettes.every(([hex, sgr]) => { const [h, sat] = hsl(hex); return !(h >= 240 && h <= 335 && sat > 0.2) && !/(^|;)(35|95)$/.test(sgr); }));
+    check("icons: env var picks the set when no flag is given",
+      iconSet(["/usr/bin/node", "statusline.mjs"], { PRIVATE_AI_HARNESS_HUD_ICONS: "nerd" }) === ICONS.nerd &&
+      iconSet(["/usr/bin/node", "statusline.mjs"], { PRIVATE_AI_HARNESS_HUD_ICONS: "unicode", TERM_PROGRAM: "ghostty" }) === ICONS.unicode &&
+      iconSet(["/usr/bin/node", "statusline.mjs"], { PRIVATE_AI_HARNESS_HUD_ICONS: "__proto__" }) === ICONS.unicode);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

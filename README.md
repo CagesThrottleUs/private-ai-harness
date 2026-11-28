@@ -233,8 +233,10 @@ agents ● 1 running · ○ 1 idle · ✓ 1 done
   darker shade of its colour.
 - **Icons:** `--icons nerd` puts a Codicon (VS Code's icon set, from a Nerd
   Font) on every segment and agent state; `--icons unicode` (default) needs
-  no special font. The installers install the icon-only *Symbols Nerd Font*
-  and switch to `nerd` when it is present; add it after your text font, e.g.
+  no special font; `PRIVATE_AI_HARNESS_HUD_ICONS=nerd|unicode` works too.
+  The installers install the icon-only *Symbols Nerd Font* (announced;
+  `PAH_NO_NERD_FONT=1` skips it) and switch to `nerd` when it is present;
+  add it after your text font, e.g.
   VS Code `"terminal.integrated.fontFamily": "Fira Code, Symbols Nerd Font Mono"`.
   Ghostty bundles the glyphs, so it gets `nerd` without the flag.
   Stopped agents fade after 2 minutes (`PRIVATE_AI_HARNESS_HUD_RECENT_SECONDS`).
@@ -242,7 +244,8 @@ agents ● 1 running · ○ 1 idle · ✓ 1 done
   with the plugin, records agents from `subagent.*` events (a stopped agent
   arrives as `subagent.completed` with `cancelled: true`) and reconciles them
   with `session.rpc.tasks.list()` whenever background tasks change, which
-  also catches an idle agent resumed by `write_agent`. It also records the
+  also catches an idle agent resumed by `write_agent` (a listing never
+  downgrades a failed or cancelled agent). It also records the session's
   quota and reasoning effort, which Copilot's stdin lacks.
 - **Claude Code:** `hooks/hud.json` runs `scripts/hud/claude-hook.mjs` on
   `SubagentStart`/`SubagentStop`/`Stop` (whose `background_tasks[]` gives the
@@ -251,9 +254,16 @@ agents ● 1 running · ○ 1 idle · ✓ 1 done
 - **Codex and opencode:** not supported. Codex has no command status line
   (only an experimental MCP provider), and opencode v2 status UI is a TUI
   plugin slot.
-- **State:** `~/.private-ai-harness/hud/<sessionId>/agents/<id>.json`, one file
-  per agent, so concurrent sessions and writers never collide. Sessions idle
-  for 7 days are pruned.
+- **State:** `~/.private-ai-harness/hud/<sessionId>/` (mode 0700, override
+  with `PRIVATE_AI_HARNESS_HUD_DIR`): `session.json`, `quota.json` and one
+  `agents/<id>.json` per agent. Nothing is shared between sessions, so two
+  sessions (even on different accounts) never overwrite each other. Session
+  directories idle for 7 days are pruned, and only ones holding nothing but
+  those files.
+- **Untrusted text:** agent names, branch and folder names, the model and
+  the session title are cleaned of escape sequences and control characters
+  before printing, so a prompt-injected agent name cannot drive the
+  terminal (clipboard writes, extra lines).
 - **Worktrees:** the branch follows the git worktree the agent works in,
   not the checkout the shell opened: `⎇ feat/x ⌂ repo-feat-x`. The
   extension reads the working directory off each tool call (`path`,
@@ -269,11 +279,15 @@ agents ● 1 running · ○ 1 idle · ✓ 1 done
   the terminal supports it, then 256 and 16 colours; force with
   `PRIVATE_AI_HARNESS_HUD_COLORS=truecolor|256|16|none`, or `NO_COLOR`.
 
-The installers set `statusLine` (keeping any other custom status line unless
-`scripts/install/set-statusline.py --force`). Disable with
+The installers set `statusLine` through `scripts/install/hud.sh`, keeping
+any other custom status line (Claude's own `statusline-command.sh`
+included) unless `scripts/install/set-statusline.py --force`. Old HUDs are
+retired only once the new one is set, and copilot-hud is only disabled:
+uninstall it yourself once no Copilot session is open. Disable with
 `PRIVATE_AI_HARNESS_HUD=off`. Errors: `~/.private-ai-harness/hud/errors.jsonl`.
 Preview every state in your terminal: `node scripts/hud/statusline.mjs --preview`.
-Selftests: `--selftest` on `statusline.mjs`, `claude-hook.mjs`, and the extension.
+Selftests: `--selftest` on `statusline.mjs`, `claude-hook.mjs`, the extension,
+and `scripts/install/set-statusline.py`.
 
 It replaces [`griches/copilot-hud`](https://github.com/griches/copilot-hud),
 whose agent-status, cross-session and SDK-rename bugs
