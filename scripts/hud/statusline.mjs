@@ -36,24 +36,34 @@ const GIT_TIMEOUT_MS = 800;
 const ANSI = /\x1b\[[0-9;]*m/g;
 export const visibleLength = (s) => [...s.replace(ANSI, "")].length;
 
-// Colour by role, not by hue. The hues share one perceived lightness (OKLCH
-// L≈80%, low chroma) so none of them shouts on a dark terminal; text that is
-// only structure (labels, separators, denominators) steps down to muted and
-// faint, so values lead. Even values avoid the terminal's pure white: `text`
-// is a soft cool off-white (L≈84%), which keeps the whole HUD calm. The accent
-// is the lavender of Copilot's own footer.
+// Colour by role in four visibility tiers, so what needs attention reads first:
+//   1 act on it   bold, state colour       ctx %, quota %, running/failed agents
+//   2 identity    one hue per thing        project chip, model, branch, credits
+//   3 context     muted                    labels, session name, elapsed, quiet agents
+//   4 structure   dim / faint              denominators, reset, separators, bar tracks
+// The hues sit around the wheel at one perceived lightness (OKLCH L≈80%, low
+// chroma), so each segment is recognisable without any of them shouting, and
+// nothing uses the terminal's pure white. Lavender is reserved for the model
+// (it echoes Copilot's own footer); neutrals are slate, never purple-tinted.
 // Each role: [truecolor hex, 16-colour SGR fallback].
 export const THEME = Object.freeze({
-  text: ["#c9c5d9", "37"], // values, project, session name
-  accent: ["#c3a6e6", "35"], // model badge
-  branch: ["#8fd0d6", "36"], // git branch
+  text: ["#cdd4de", "37"], // values: soft cool off-white
+  model: ["#c3a6e6", "35"], // lavender
+  project: ["#a9cdf2", "1;34"], // sky, drawn as a chip on `projectBg`
+  branch: ["#8fd0d6", "36"], // teal
+  credits: ["#f2a98a", "33"], // peach: money
   ok: ["#94d3a2", "32"],
   warn: ["#e8c07a", "33"],
   danger: ["#ea7f96", "31"],
   idle: ["#a5b4e8", "34"],
-  muted: ["#908ca0", "2"], // labels, units, secondary values
-  faint: ["#4f4b5c", "90"], // separators, empty bar track
+  // Neutrals are slate (cool blue-grey), not lavender, so purple stays the
+  // model's alone.
+  muted: ["#8d97a8", "2"],
+  dim: ["#68717f", "2"],
+  faint: ["#414854", "90"],
 });
+// Chip background for the project: a dark wash of its own hue.
+const PROJECT_BG = "#1e2a3a";
 
 function rgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -80,10 +90,12 @@ export function colorDepth(env = process.env) {
 export function palette(depth) {
   const wrap = (sgr) => (s) => (depth === "none" || !s ? s : `\x1b[${sgr}m${s}\x1b[0m`);
   const col = { bold: wrap("1"), italic: wrap("3"), plain: (s) => s };
-  for (const [role, [hex, sgr16]] of Object.entries(THEME)) {
-    col[role] = wrap(depth === "truecolor" ? `38;2;${rgb(hex).join(";")}`
-      : depth === "256" ? `38;5;${to256(rgb(hex))}` : sgr16);
-  }
+  const fg = (hex, sgr16) => (depth === "truecolor" ? `38;2;${rgb(hex).join(";")}`
+    : depth === "256" ? `38;5;${to256(rgb(hex))}` : sgr16);
+  for (const [role, [hex, sgr16]] of Object.entries(THEME)) col[role] = wrap(fg(hex, sgr16));
+  // 16 colours have no calm background, so the chip falls back to bold blue.
+  const bg = depth === "truecolor" ? `;48;2;${rgb(PROJECT_BG).join(";")}` : depth === "256" ? `;48;5;${to256(rgb(PROJECT_BG))}` : "";
+  col.chip = (s) => (depth === "none" || !s ? s : `\x1b[1;${fg(...THEME.project)}${bg}m ${s} \x1b[0m`);
   return col;
 }
 
@@ -192,16 +204,18 @@ export function gitStatus(cwd) {
 
 // ── Lines ─────────────────────────────────────────────────────────────────────
 
-// Hierarchy: the project is the anchor (bold), the model and branch get the
-// two accent hues, the session name is plain text, the clock is muted.
+// Tier 2 identities lead the header; the session name and clock are context.
+const EFFORT_COST = { xhigh: "credits", max: "credits", high: "model" };
+
 function headerLine(n, git, col) {
   const project = n.cwd ? join(basename(dirname(n.cwd)), basename(n.cwd)) : null;
+  const effort = n.effort ? col[EFFORT_COST[n.effort] ?? "muted"](` ${n.effort}`) : "";
   return [
-    n.model && `${col.accent(n.model)}${n.effort ? col.muted(` ${n.effort}`) : ""}`,
-    project && col.bold(col.text(project)),
-    git && `${col.muted("⎇ ")}${col.branch(git.branch)}${git.dirty ? col.warn("*") : ""}`,
-    n.sessionName && col.italic(col.text(n.sessionName.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80))),
-    n.durationMs != null && col.muted(duration(n.durationMs)),
+    n.model && `${col.model(n.model)}${effort}`,
+    project && col.chip(project),
+    git && `${col.dim("⎇ ")}${col.branch(git.branch)}${git.dirty ? col.warn("*") : ""}`,
+    n.sessionName && col.italic(col.muted(n.sessionName.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80))),
+    n.durationMs != null && col.dim(duration(n.durationMs)),
   ];
 }
 
@@ -213,23 +227,23 @@ export function daysUntil(iso, now) {
 // label  bar  pct  used/limit · reset — the percentage takes the bar's colour,
 // so the eye reads state first and detail second.
 function meter(label, pct, detail, col) {
-  return `${col.muted(label)} ${bar(pct, col)} ${tone(pct, col)(`${Math.round(pct)}%`)}${detail ? ` ${detail}` : ""}`;
+  return `${col.muted(label)} ${bar(pct, col)} ${col.bold(tone(pct, col)(`${Math.round(pct)}%`))}${detail ? ` ${detail}` : ""}`;
 }
 
 function usageLine(n, quota, now, col) {
   const segs = [];
   if (n.ctx) {
-    segs.push(meter("ctx", n.ctx.pct ?? 0, `${col.text(compact(n.ctx.used))}${col.muted(`/${compact(n.ctx.limit)}`)}`, col));
+    segs.push(meter("ctx", n.ctx.pct ?? 0, `${col.text(compact(n.ctx.used))}${col.dim(`/${compact(n.ctx.limit)}`)}`, col));
   }
   if (quota?.entitlement > 0) {
     const days = daysUntil(quota.resetDate, now);
     segs.push(meter("quota", (quota.used / quota.entitlement) * 100,
-      `${col.text(String(quota.used))}${col.muted(`/${quota.entitlement}`)}${days != null ? col.muted(` · ${days}d`) : ""}`, col));
+      `${col.text(String(quota.used))}${col.dim(`/${quota.entitlement}`)}${days != null ? col.dim(` · ${days}d`) : ""}`, col));
   }
   for (const l of n.limits) {
-    segs.push(meter(l.label, l.pct, l.resetsAt ? col.muted(`· ${duration(Math.max(0, l.resetsAt - now))}`) : "", col));
+    segs.push(meter(l.label, l.pct, l.resetsAt ? col.dim(`· ${duration(Math.max(0, l.resetsAt - now))}`) : "", col));
   }
-  if (n.credits != null) segs.push(`${col.muted("credits")} ${col.text(n.credits)}`);
+  if (n.credits != null) segs.push(`${col.muted("credits")} ${col.credits(n.credits)}`);
   return segs;
 }
 
@@ -249,14 +263,14 @@ export function visibleAgents(agents, now, recentMs) {
 // differ per state, so the line still reads without colour.
 function agentText(a, now, col) {
   const name = `${a.name ?? "agent"}${a.parentId ? " ↳" : ""}`;
-  const type = a.type && a.type !== a.name ? ` ${col.muted(`[${a.type}]`)}` : "";
+  const type = a.type && a.type !== a.name ? ` ${col.dim(`[${a.type}]`)}` : "";
   const took = duration((a.endedAt ?? now) - (a.startedAt ?? now));
   switch (a.status) {
-    case "running": return `${col.warn("●")} ${col.text(name)}${type} ${col.muted(took)}`;
-    case "idle": return `${col.idle("○")} ${col.muted(name)}${type} ${col.faint("idle")}`;
-    case "failed": return `${col.danger("✗")} ${col.text(name)}${type} ${col.danger("failed")}`;
-    case "cancelled": return `${col.faint("⊘")} ${col.muted(name)}${type} ${col.faint("cancelled")}`;
-    default: return `${col.ok("✓")} ${col.muted(name)}${type} ${col.faint(took)}`;
+    case "running": return `${col.warn("●")} ${col.bold(col.text(name))}${type} ${col.muted(took)}`;
+    case "idle": return `${col.idle("○")} ${col.muted(name)}${type} ${col.dim("idle")}`;
+    case "failed": return `${col.danger("✗")} ${col.bold(col.text(name))}${type} ${col.bold(col.danger("failed"))}`;
+    case "cancelled": return `${col.dim("⊘")} ${col.dim(name)}${type} ${col.dim("cancelled")}`;
+    default: return `${col.ok("✓")} ${col.muted(name)}${type} ${col.dim(took)}`;
   }
 }
 
@@ -434,7 +448,7 @@ function selftest() {
     check("colour: depth from env", colorDepth({ COLORTERM: "truecolor" }) === "truecolor" && colorDepth({ TERM: "xterm-256color" }) === "256" &&
       colorDepth({ TERM: "xterm" }) === "16" && colorDepth({ NO_COLOR: "", COLORTERM: "truecolor" }) === "none" &&
       colorDepth({ PRIVATE_AI_HARNESS_HUD_COLORS: "256", COLORTERM: "truecolor" }) === "256");
-    check("colour: 256 fallback maps into the cube", palette("256").accent("x") === "\x1b[38;5;182mx\x1b[0m" && palette("none").accent("x") === "x");
+    check("colour: 256 fallback maps into the cube", palette("256").model("x") === "\x1b[38;5;182mx\x1b[0m" && palette("none").model("x") === "x");
     check("render: unsafe session id reads nothing", readAgents("../s1", dir).length === 0);
     check("git: outside a repo gives null", gitStatus(dir) === null);
   } finally {
