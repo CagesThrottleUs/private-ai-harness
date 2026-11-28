@@ -9,7 +9,7 @@ set -o nounset -o pipefail -o errexit
 # include a field naming which event fired; the event is implied by which
 # hooks.<eventName> array in ~/.copilot/config.json invoked the command.
 #
-# So instead of parsing stdin, install-copilot.sh passes the target
+# So instead of parsing stdin, install/copilot.sh passes the target
 # Claude-style event name as $1 for each hook slot, and this adapter just
 # forwards it to hook-beep.sh in the JSON shape it expects.
 

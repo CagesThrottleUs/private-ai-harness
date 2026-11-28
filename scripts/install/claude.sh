@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install tools required by the AI harness.
-# Run from any directory: bash scripts/install-claude.sh
+# Run from any directory: bash scripts/install/claude.sh
 #
 # Steps 1-18 run automatically. Step 9 self-installs this repo as a Claude plugin.
 # Step 10 installs the Codex plugin and custom-agent adapters when Codex exists.
@@ -179,7 +179,7 @@ echo ""
 echo "9. private-ai-harness plugin (skills + agents)"
 
 # Resolve repo root relative to this script — works from any CWD
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 info "Repo root: $REPO_ROOT"
 
 if ! check_cmd claude; then
@@ -204,11 +204,11 @@ echo ""
 echo "10. Codex plugin (skills + custom agents)"
 if ! check_cmd codex; then
   warn "codex CLI not found — skipping Codex installation"
-  warn "Run later: bash $REPO_ROOT/scripts/install-codex.sh"
+  warn "Run later: bash $REPO_ROOT/scripts/install/codex.sh"
 else
-  bash "$REPO_ROOT/scripts/install-codex.sh" \
+  bash "$REPO_ROOT/scripts/install/codex.sh" \
     && ok "private-ai-harness installed for Codex" \
-    || warn "Codex installation failed — run scripts/install-codex.sh for details"
+    || warn "Codex installation failed — run scripts/install/codex.sh for details"
 fi
 echo ""
 

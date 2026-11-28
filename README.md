@@ -143,7 +143,7 @@ maps its single `notify` hook onto the closest event via
 (`sessionStart`/`agentStop`/`preToolUse`/`postToolUse`/...; no `preCompact`
 event exists) configured via personal hook files in `~/.copilot/hooks/*.json`
 — NOT `config.json`, which silently ignores an unrecognized `hooks` key.
-`scripts/install-copilot.sh` writes `~/.copilot/hooks/private-ai-harness.json`,
+`scripts/install/copilot.sh` writes `~/.copilot/hooks/private-ai-harness.json`,
 wiring `scripts/copilot-notify.sh` into `SessionStart`/`Stop`/`PreToolUse`/
 `PostToolUse` there — without the tool-use pair, the only audible cue all
 session is the single Stop beep at the end.
@@ -239,7 +239,7 @@ Check them periodically with `gh` and sync if they've changed:
 ### Install every detected host
 
 ```bash
-bash scripts/install-claude.sh
+bash scripts/install/claude.sh
 ```
 
 This script installs (in order):
@@ -248,7 +248,7 @@ This script installs (in order):
 2. **CodeGraph** — AST knowledge graph MCP server (`npm i -g @colbymchenry/codegraph`)
 3. **Context7** — live library docs MCP (`npx ctx7 setup`)
 4. **claude-mem** — persistent memory MCP (`npx claude-mem install`)
-5. **Skills** — `impeccable`, `emilkowalski/skill`, `taste-skill` (`mukul975/Anthropic-Cybersecurity-Skills` is commented out — uncomment in `install-claude.sh` to enable)
+5. **Skills** — `impeccable`, `emilkowalski/skill`, `taste-skill` (`mukul975/Anthropic-Cybersecurity-Skills` is commented out — uncomment in `install/claude.sh` to enable)
 6. **Claude plugins** — `code-review`, `code-simplifier`, `skill-creator`, `claude-md-management`, `security-guidance`
 7. **LSP plugins** — `clangd-lsp`, `gopls-lsp`, `jdtls-lsp`, `kotlin-lsp`, `rust-analyzer-lsp`, `typescript-lsp`
 8. **Understand-Anything** — multimodal analysis plugin (`Lum1104/Understand-Anything`)
@@ -262,13 +262,13 @@ This script installs (in order):
 16. **Ponytail** — `DietrichGebert/ponytail`, the YAGNI/lazy-dev ladder plugin (stdlib/native/existing-dependency before new code)
 
 Host-specific steps are skipped when their CLI is not installed. GitHub
-Copilot is not chained into this script — run `bash scripts/install-copilot.sh`
+Copilot is not chained into this script — run `bash scripts/install/copilot.sh`
 separately (see below).
 
 ### Codex-only install
 
 ```bash
-bash scripts/install-codex.sh
+bash scripts/install/codex.sh
 ```
 
 Pass `--no-global-guidance` to install only the plugin and custom agents. The
@@ -289,7 +289,7 @@ to inspect reviewer agents.
 ### opencode-only install
 
 ```bash
-bash scripts/install-opencode.sh
+bash scripts/install/opencode.sh
 ```
 
 opencode's skill format is identical to Claude Code's (SKILL.md works
@@ -315,7 +315,7 @@ the same way as a project's `opencode.json`).
 ### Copilot-only install
 
 ```bash
-bash scripts/install-copilot.sh
+bash scripts/install/copilot.sh
 ```
 
 The installer registers this checkout as a **local Copilot marketplace** and
@@ -338,7 +338,7 @@ selectable via `/agent` or as subagents) and as Agent Skills at
 The Claude model tiers are not mapped to Copilot models.
 
 Beyond the harness's own skills, the installer also ports what
-`install-claude.sh` sets up, wherever a real Copilot equivalent exists,
+`scripts/install/claude.sh` sets up, wherever a real Copilot equivalent exists,
 verified against the actual CLIs rather than assumed:
 
 - **RTK** — `rtk init -g --copilot` (its own documented Copilot integration: writes `~/.copilot/hooks/rtk-rewrite.json` and merges a block into `~/.copilot/copilot-instructions.md`)

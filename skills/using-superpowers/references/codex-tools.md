@@ -21,7 +21,7 @@ Claude agent identifiers map to Codex custom-agent names as follows:
 |-------------------|--------------------|
 | `private-ai-harness:<name>` | `private-ai-harness-<name>` |
 
-`scripts/install-codex.sh` installs these custom agents under
+`scripts/install/codex.sh` installs these custom agents under
 `$CODEX_HOME/agents/` from the shared Markdown definitions in `agents/`.
 Their model is inherited from the parent Codex session; Claude `opus` definitions
 map to high reasoning effort, `sonnet` to medium, and `haiku` to low.
@@ -72,5 +72,5 @@ After changing the harness source, reinstall it from the configured local
 marketplace and start a new session so Codex loads the new skills and agents:
 
 ```bash
-bash scripts/install-codex.sh
+bash scripts/install/codex.sh
 ```

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install private-ai-harness for GitHub Copilot from this checkout.
-# Run from any directory: bash scripts/install-copilot.sh
+# Run from any directory: bash scripts/install/copilot.sh
 #
-# Mirrors install-claude.sh's optional-tool lineup where a real Copilot
+# Mirrors install/claude.sh's optional-tool lineup where a real Copilot
 # equivalent exists. Everything below was verified against the actual CLIs
 # installed on the reference machine (not just docs/web search) before being
 # wired in — see the "not ported" summary at the end for what has no
@@ -23,7 +23,7 @@ fail() { echo -e "${RED}✖${RESET} $*" >&2; }
 
 check_cmd() { command -v "$1" &>/dev/null; }
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COPILOT_HOME="${COPILOT_HOME:-$HOME/.copilot}"
 GLOBAL_INSTRUCTIONS="$COPILOT_HOME/copilot-instructions.md"
 GLOBAL_CONFIG="$COPILOT_HOME/config.json"
@@ -43,7 +43,7 @@ if ! check_cmd python3; then
   exit 1
 fi
 
-# clone fresh, or fast-forward an existing checkout (mirrors install-claude.sh)
+# clone fresh, or fast-forward an existing checkout (mirrors install/claude.sh)
 clone_or_pull() {  # $1=git url  $2=dest
   if [[ -d "$2/.git" ]]; then
     git -C "$2" pull --ff-only --quiet && ok "updated $(basename "$2")" || warn "pull failed: $(basename "$2")"
@@ -130,7 +130,7 @@ if check_cmd rtk; then
     && ok "rtk Copilot hook + instructions installed" \
     || warn "rtk init -g --copilot failed — check output above"
 else
-  warn "rtk not found — skipping (see install-claude.sh step 1)"
+  warn "rtk not found — skipping (see install/claude.sh step 1)"
 fi
 echo ""
 
@@ -181,7 +181,7 @@ echo "5. Android skills (Kotlin, Compose, KMP, testing, performance)"
 mkdir -p "$ANDROID_SKILLS_SRC" "$GLOBAL_SKILLS_DIR"
 
 # 5a. npx skills add — chrisbanes, ceorkm, baoyu, hamen, drjacky (same tool
-# install-claude.sh already uses; --agent github-copilot targets Copilot
+# install/claude.sh already uses; --agent github-copilot targets Copilot
 # directly instead of Claude Code)
 if check_cmd npx; then
   info "npx skills add chrisbanes/skills";            npx --yes skills add chrisbanes/skills            --agent github-copilot -g -y && ok "chrisbanes/skills"      || warn "chrisbanes/skills failed"
@@ -213,7 +213,7 @@ clone_or_pull "https://github.com/Meet-Miyani/compose-skill.git" "$MEET_MIYANI"
 copy_skills_from "$MEET_MIYANI" && ok "Meet-Miyani/compose-skill copied" || warn "Meet-Miyani/compose-skill copy failed"
 
 # 5e. rcosteira79 + aldefy — installed via Claude's plugin marketplace in
-# install-claude.sh, which has no Copilot equivalent; the underlying
+# install/claude.sh, which has no Copilot equivalent; the underlying
 # SKILL.md content is plain markdown, so clone the source repos directly
 # instead (bypasses the marketplace layer entirely)
 RCOSTEIRA="$ANDROID_SKILLS_SRC/android-skills-rcosteira79"
