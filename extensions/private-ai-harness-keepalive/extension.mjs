@@ -49,6 +49,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { detectCliVersion, loadJoinSession } from "../lib/copilot-sdk.mjs";
 
 const SOURCE = "agent-keepalive";
 const TAG = "[keepalive]";
@@ -278,23 +279,6 @@ export function summarize(events) {
 const usd = (x) => (x == null ? "?" : `$${x.toFixed(3)}`);
 const readText = (path) => { try { return readFileSync(path, "utf8"); } catch { return null; } };
 
-// Copilot CLI 1.0.113 renamed the bundled SDK alias from @github to @microsoft
-// without keeping the old name, so accept either.
-const SDK_EXTENSION_SPECIFIERS = ["@microsoft/copilot-sdk/extension", "@github/copilot-sdk/extension"];
-
-function resolveSdkExtension() {
-  for (const specifier of SDK_EXTENSION_SPECIFIERS) {
-    try { return import.meta.resolve(specifier); } catch { /* try the next alias */ }
-  }
-  throw new Error(`Copilot SDK not found under ${SDK_EXTENSION_SPECIFIERS.join(" or ")}`);
-}
-
-function detectCliVersion() {
-  try {
-    return resolveSdkExtension().match(/\/(\d+\.\d+\.\d+[^/]*)\/copilot-sdk\//)?.[1] ?? "unknown";
-  } catch { return "unknown"; }
-}
-
 function beep() {
   try {
     const child = spawn("bash", [join(REPO_ROOT, "scripts", "hook-beep.sh")], { stdio: ["pipe", "ignore", "ignore"], detached: true });
@@ -306,7 +290,7 @@ function beep() {
 }
 
 async function main() {
-  const { joinSession } = await import(resolveSdkExtension());
+  const joinSession = await loadJoinSession();
   let sessionId = null;
   const log = (entry) => {
     try {
