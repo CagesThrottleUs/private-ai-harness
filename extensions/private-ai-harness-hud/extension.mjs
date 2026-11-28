@@ -83,7 +83,9 @@ export function agentPatchFromTask(task) {
 // The usage-billed allowance is `premium_interactions`; otherwise the most used limited one.
 export function quotaFromSnapshots(snapshots) {
   const limited = Object.entries(snapshots ?? {})
-    .map(([id, q]) => ({ id, used: q?.usedRequests ?? 0, entitlement: q?.entitlementRequests, resetDate: q?.resetDate ?? null,
+    .map(([id, q]) => ({ id, used: q?.usedRequests ?? 0, entitlement: q?.entitlementRequests,
+      // assistant.usage sends an ISO resetDate; session.quota.get sends epoch ms.
+      resetDate: q?.resetDate ?? (Number.isFinite(q?.resetDateEpochMs) ? new Date(q.resetDateEpochMs).toISOString() : null),
       unlimited: Boolean(q?.isUnlimitedEntitlement) || !(q?.entitlementRequests > 0) }))
     .filter((q) => !q.unlimited);
   const pick = limited.find((q) => q.id === "premium_interactions") ?? limited.sort((a, b) => b.used - a.used)[0];
@@ -221,6 +223,21 @@ async function main() {
     } catch (err) { logError("model.getCurrent", err, sessionId); }
   }
 
+  // assistant.usage only arrives after the first model reply, so a new
+  // session would show no quota until then. Seed it from the session's own
+  // projection; refresh (a network call) only when nothing is cached yet.
+  async function seedQuota() {
+    const rpc = session.rpc?.quota;
+    if (typeof rpc?.get !== "function") return;
+    try {
+      let quota = quotaFromSnapshots((await withTimeout(rpc.get(), LIST_TIMEOUT_MS))?.snapshots);
+      if (!quota && typeof rpc.refresh === "function") {
+        quota = quotaFromSnapshots((await withTimeout(rpc.refresh(), LIST_TIMEOUT_MS))?.snapshots);
+      }
+      if (quota) writeQuota(sessionId, quota);
+    } catch (err) { logError("quota.get", err, sessionId); }
+  }
+
   // Where the session and each sub-agent last worked: a worktree the agent
   // created shows up here though the shell stays in the starting checkout.
   const resolveWorktree = createWorktreeResolver({ cwd: process.cwd() });
@@ -267,7 +284,7 @@ async function main() {
       apply(entry);
     } catch (err) { logError(event?.type, err, sessionId); }
   });
-  await Promise.all([reconcile(), refreshModel()]);
+  await Promise.all([reconcile(), refreshModel(), seedQuota()]);
   // A reload or /restart joins mid-session: replay recent tool calls so the
   // worktrees show now, not after each agent's next tool call.
   if (!isSafeId(sessionId)) return;
@@ -327,6 +344,9 @@ async function selftest() {
   const q = quotaFromSnapshots(snaps);
   check("quota: premium_interactions preferred over a more-used limit", q.id === "premium_interactions" && q.used === 11720 && q.entitlement === 20000);
   check("quota: falls back to most-used limited", quotaFromSnapshots({ a: { entitlementRequests: 10, usedRequests: 1 }, b: { entitlementRequests: 10, usedRequests: 5 } }).id === "b");
+  check("quota: session.quota.get epoch-ms reset becomes an ISO date",
+    quotaFromSnapshots({ premium_interactions: { entitlementRequests: 20000, usedRequests: 5, resetDateEpochMs: Date.parse("2026-12-01T00:00:00Z") } })
+      .resetDate === "2026-12-01T00:00:00.000Z");
   check("quota: unlimited or missing gives null", quotaFromSnapshots({ chat: snaps.chat }) === null && quotaFromSnapshots(undefined) === null);
 
   check("workdir: last cd or git -C in a command, quotes and subshells handled",

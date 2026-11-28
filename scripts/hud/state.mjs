@@ -83,7 +83,8 @@ export function newerQuota(prev, next) {
   if (!prev || typeof prev.used !== "number") return true;
   const [a, b] = [Date.parse(prev.resetDate ?? ""), Date.parse(next.resetDate ?? "")];
   if (Number.isFinite(a) && Number.isFinite(b) && a !== b) return b > a;
-  if ((prev.resetDate ?? null) !== (next.resetDate ?? null)) return true;
+  // Same instant in another spelling (event ISO vs epoch-ms ISO) is the same period.
+  if (!(Number.isFinite(a) && Number.isFinite(b)) && (prev.resetDate ?? null) !== (next.resetDate ?? null)) return true;
   return next.used >= prev.used;
 }
 

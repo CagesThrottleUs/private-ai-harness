@@ -530,6 +530,8 @@ function selftest() {
       newerQuota({ used: 19_000, resetDate: "2026-12-01T00:00:00Z" }, { used: 20, resetDate: "2027-01-01T00:00:00Z" }) &&
       !newerQuota({ used: 20, resetDate: "2027-01-01T00:00:00Z" }, { used: 19_000, resetDate: "2026-12-01T00:00:00Z" }) &&
       newerQuota(null, { used: 1 }));
+    check("quota: the same reset instant spelled differently never lowers usage",
+      !newerQuota({ used: 19_000, resetDate: "2026-12-01T00:00:00Z" }, { used: 18_000, resetDate: "2026-12-01T00:00:00.000Z" }));
     const min = 60_000;
     updateAgent("s1", "t1", { name: "reviewer", type: "explore", status: "running", startedAt: now - 2 * min }, dir);
     updateAgent("s1", "t2", { name: "planner", type: "task", status: "idle", startedAt: now - 9 * min }, dir);
