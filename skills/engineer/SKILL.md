@@ -50,7 +50,10 @@ grouped by the job it does. Read it before choosing.
    installed skills to use for each sub-task. Today that is `android-advisor`
    (`.kt`, `.kts`, `build.gradle(.kts)`, `@Composable`, `androidx.*`).
 7. **Nothing fits?** Externally installed skills might; check the host's
-   skill list. If a need keeps recurring with no tool for it, use
+   skill list. For interface or visual design, the catalogue's *Interface and
+   visual design* list maps symptoms (too gray, too loud, too busy, unclear) to
+   the installed design skills; pair one with `emil-design-eng` for the
+   details. If a need keeps recurring with no tool for it, use
    `writing-skills` to create one.
 
 ## Running a subagent
