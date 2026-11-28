@@ -143,7 +143,7 @@ maps its single `notify` hook onto the closest event via
 (`sessionStart`/`agentStop`/`preToolUse`/`postToolUse`/...; no `preCompact`
 event exists) configured via personal hook files in `~/.copilot/hooks/*.json`
 — NOT `config.json`, which silently ignores an unrecognized `hooks` key.
-`scripts/install-copilot.sh` writes `~/.copilot/hooks/private-ai-harness.json`,
+`scripts/install/copilot.sh` writes `~/.copilot/hooks/private-ai-harness.json`,
 wiring `scripts/copilot-notify.sh` into `SessionStart`/`Stop`/`PreToolUse`/
 `PostToolUse` there — without the tool-use pair, the only audible cue all
 session is the single Stop beep at the end.
@@ -208,6 +208,94 @@ cold returns that the shadow run would have kept warm, minus its estimated
 spend (a projection). Both show net per week. Sessions joined before this
 version or with a test TTL are left out.
 
+### HUD status line
+
+One status line for Copilot CLI and Claude Code, rendered by
+`scripts/hud/statusline.mjs` from the JSON each host pipes to its
+`statusLine.command`:
+
+```
+opus-5.5 high │ PersonalCode/private-ai-harness │ ⎇ main* │ Create Custom HUD │ 36m
+ctx ━━━─────── 33% 329.5k/1.0M │ quota ━━━━━━──── 64% 12800/20000 · 3d │ credits 1325.03
+agents ● 1 running · ○ 1 idle · ✓ 1 done
+  ├ ● reviewer [explore] ⌂ repo-feat-x 2m
+  ├ ○ planner  [task] idle
+  └ ✓ probe    [explore] 41s
+```
+
+- **Agents:** a summary row of counts by state, then one row per sub-agent
+  of this session, background ones included: running ●, idle ○ (waiting
+  for a follow-up), done ✓, failed ✗, cancelled ⊘. Names are padded so the
+  columns line up; at most 8 rows (`PRIVATE_AI_HARNESS_HUD_MAX_AGENTS`), then
+  `+N more`.
+  Each agent keeps one colour for its life, assigned in launch order, so
+  agents started together never share one; a stopped agent fades to a
+  darker shade of its colour.
+- **Icons:** `--icons nerd` puts a Codicon (VS Code's icon set, from a Nerd
+  Font) on every segment and agent state; `--icons unicode` (default) needs
+  no special font; `PRIVATE_AI_HARNESS_HUD_ICONS=nerd|unicode` works too.
+  The installers install the icon-only *Symbols Nerd Font* (announced;
+  `PAH_NO_NERD_FONT=1` skips it) and switch to `nerd` when it is present;
+  add it after your text font, e.g.
+  VS Code `"terminal.integrated.fontFamily": "Fira Code, Symbols Nerd Font Mono"`.
+  Ghostty bundles the glyphs, so it gets `nerd` without the flag.
+  Stopped agents fade after 2 minutes (`PRIVATE_AI_HARNESS_HUD_RECENT_SECONDS`).
+- **Copilot:** `extensions/private-ai-harness-hud/extension.mjs`, loaded live
+  with the plugin, records agents from `subagent.*` events (a stopped agent
+  arrives as `subagent.completed` with `cancelled: true`) and reconciles them
+  with `session.rpc.tasks.list()` whenever background tasks change, which
+  also catches an idle agent resumed by `write_agent` (a listing never
+  downgrades a failed or cancelled agent). It also records the session's
+  quota and reasoning effort, which Copilot's stdin lacks.
+- **Claude Code:** `hooks/hud.json` runs `scripts/hud/claude-hook.mjs` on
+  `SubagentStart`/`SubagentStop`/`Stop` (whose `background_tasks[]` gives the
+  runtime's own status) and on the `Agent` tool for the task description.
+  Claude's `rate_limits` windows show as `5h` / `7d` meters.
+- **Codex and opencode:** not supported. Codex has no command status line
+  (only an experimental MCP provider), and opencode v2 status UI is a TUI
+  plugin slot.
+- **State:** `~/.private-ai-harness/hud/<sessionId>/` (mode 0700, override
+  with `PRIVATE_AI_HARNESS_HUD_DIR`): `session.json`, `quota.json` and one
+  `agents/<id>.json` per agent. Nothing is shared between sessions, so two
+  sessions (even on different accounts) never overwrite each other. Session
+  directories idle for 7 days are pruned, and only ones holding nothing but
+  those files.
+- **Untrusted text:** agent names, branch and folder names, the model and
+  the session title are cleaned of escape sequences and control characters
+  before printing, so a prompt-injected agent name cannot drive the
+  terminal (clipboard writes, extra lines).
+- **Worktrees:** the branch follows the git worktree the agent works in,
+  not the checkout the shell opened: `⎇ feat/x ⌂ repo-feat-x`. The
+  extension reads the working directory off each tool call (`path`,
+  `paths`, `cd`, `git -C`) and keeps only worktrees of the same repository.
+  Each agent on the agents line carries its own `⌂ <worktree>` tag.
+- **Colour:** four visibility tiers. Bold state colour for what to act on
+  (ctx %, quota %, running or failed agents); one hue per identity (azure
+  model, mint branch, rose title, sand time, coral credits; effort turns
+  coral at `xhigh`); the project gets a colour chosen from its name, so
+  shells on different projects look different; slate for context
+  (labels, quiet agents); dim and faint for structure. No purple: it
+  would blend into Copilot's own footer. Hues share one perceived lightness. 24-bit when
+  the terminal supports it, then 256 and 16 colours; force with
+  `PRIVATE_AI_HARNESS_HUD_COLORS=truecolor|256|16|none`, or `NO_COLOR`.
+
+The installers set `statusLine` through `scripts/install/hud.sh`, keeping
+any other custom status line (Claude's own `statusline-command.sh`
+included) unless `scripts/install/set-statusline.py --force`. Old HUDs are
+retired only once the new one is set, and copilot-hud is only disabled:
+uninstall it yourself once no Copilot session is open. Disable with
+`PRIVATE_AI_HARNESS_HUD=off`. Errors: `~/.private-ai-harness/hud/errors.jsonl`.
+Preview every state in your terminal: `node scripts/hud/statusline.mjs --preview`.
+Selftests: `--selftest` on `statusline.mjs`, `claude-hook.mjs`, the extension,
+and `scripts/install/set-statusline.py`.
+
+It replaces [`griches/copilot-hud`](https://github.com/griches/copilot-hud),
+whose agent-status, cross-session and SDK-rename bugs
+([#16](https://github.com/griches/copilot-hud/issues/16),
+[#17](https://github.com/griches/copilot-hud/issues/17),
+[#18](https://github.com/griches/copilot-hud/issues/18)) stayed unfixed
+upstream.
+
 ---
 
 ## Installation
@@ -221,7 +309,6 @@ version or with a test TTL are left out.
 | [Claude Code](https://claude.ai/code) CLI (`claude`) | plugin install, marketplace registration |
 | [Codex](https://developers.openai.com/codex/) CLI (`codex`) | Codex plugin install and custom-agent dispatch |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli) (`copilot`) | Copilot agent-skill install and global instructions sync |
-| [`jq`](https://jqlang.github.io/jq/download/) | Copilot HUD tool and agent activity tracking |
 | Python ≥ 3.11 | validates and renders Codex custom-agent TOML files and Copilot agent-skill files |
 | [GitHub CLI](https://cli.github.com/) (`gh`) | checking upstream skill repos for updates |
 
@@ -239,7 +326,7 @@ Check them periodically with `gh` and sync if they've changed:
 ### Install every detected host
 
 ```bash
-bash scripts/install-claude.sh
+bash scripts/install/claude.sh
 ```
 
 This script installs (in order):
@@ -248,7 +335,7 @@ This script installs (in order):
 2. **CodeGraph** — AST knowledge graph MCP server (`npm i -g @colbymchenry/codegraph`)
 3. **Context7** — live library docs MCP (`npx ctx7 setup`)
 4. **claude-mem** — persistent memory MCP (`npx claude-mem install`)
-5. **Skills** — `impeccable`, `emilkowalski/skill`, `taste-skill` (`mukul975/Anthropic-Cybersecurity-Skills` is commented out — uncomment in `install-claude.sh` to enable)
+5. **Skills** — `impeccable`, `emilkowalski/skill`, `taste-skill` (`mukul975/Anthropic-Cybersecurity-Skills` is commented out — uncomment in `install/claude.sh` to enable)
 6. **Claude plugins** — `code-review`, `code-simplifier`, `skill-creator`, `claude-md-management`, `security-guidance`
 7. **LSP plugins** — `clangd-lsp`, `gopls-lsp`, `jdtls-lsp`, `kotlin-lsp`, `rust-analyzer-lsp`, `typescript-lsp`
 8. **Understand-Anything** — multimodal analysis plugin (`Lum1104/Understand-Anything`)
@@ -258,17 +345,18 @@ This script installs (in order):
 12. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import), and Karpathy blocks
 13. **commit-msg hook** — symlinks `scripts/commit-msg.sh` into `.git/hooks/commit-msg`
 14. **Android team skills** — Kotlin/Compose/KMP pack (chrisbanes, skydoves testing + performance, rcosteira79, new-silvermoon, aldefy, hamen, Meet-Miyani, Drjacky, ceorkm, baoyu); overlapping on purpose — the `android-advisor` overlay resolves which wins per sub-task
-15. **Cost-visibility plugins** — `context-guard` + `statusline` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
+15. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
 16. **Ponytail** — `DietrichGebert/ponytail`, the YAGNI/lazy-dev ladder plugin (stdlib/native/existing-dependency before new code)
+17. **HUD status line** — points `statusLine` in `~/.claude/settings.json` at the harness HUD (see [HUD status line](#hud-status-line)) unless you have another custom one, and removes session-optimizer's `statusline` plugin it supersedes
 
 Host-specific steps are skipped when their CLI is not installed. GitHub
-Copilot is not chained into this script — run `bash scripts/install-copilot.sh`
+Copilot is not chained into this script — run `bash scripts/install/copilot.sh`
 separately (see below).
 
 ### Codex-only install
 
 ```bash
-bash scripts/install-codex.sh
+bash scripts/install/codex.sh
 ```
 
 Pass `--no-global-guidance` to install only the plugin and custom agents. The
@@ -289,7 +377,7 @@ to inspect reviewer agents.
 ### opencode-only install
 
 ```bash
-bash scripts/install-opencode.sh
+bash scripts/install/opencode.sh
 ```
 
 opencode's skill format is identical to Claude Code's (SKILL.md works
@@ -315,7 +403,7 @@ the same way as a project's `opencode.json`).
 ### Copilot-only install
 
 ```bash
-bash scripts/install-copilot.sh
+bash scripts/install/copilot.sh
 ```
 
 The installer registers this checkout as a **local Copilot marketplace** and
@@ -338,7 +426,7 @@ selectable via `/agent` or as subagents) and as Agent Skills at
 The Claude model tiers are not mapped to Copilot models.
 
 Beyond the harness's own skills, the installer also ports what
-`install-claude.sh` sets up, wherever a real Copilot equivalent exists,
+`scripts/install/claude.sh` sets up, wherever a real Copilot equivalent exists,
 verified against the actual CLIs rather than assumed:
 
 - **RTK** — `rtk init -g --copilot` (its own documented Copilot integration: writes `~/.copilot/hooks/rtk-rewrite.json` and merges a block into `~/.copilot/copilot-instructions.md`)
@@ -348,7 +436,7 @@ verified against the actual CLIs rather than assumed:
 - **skydoves, new-silvermoon, Meet-Miyani, rcosteira79, aldefy skill packs** — no Copilot-aware installer of their own, so cloned directly and their `SKILL.md` folders copied into `~/.copilot/skills/` (bypasses Claude's plugin marketplace, which rcosteira79/aldefy are normally installed through)
 - **Sound notify hooks** — Copilot CLI has its own hooks system (`sessionStart`/`agentStop`/`preToolUse`/`postToolUse`/...; no `preCompact` event) read from personal hook files in `~/.copilot/hooks/*.json`, not `config.json`; the installer writes `~/.copilot/hooks/private-ai-harness.json` (merge, timestamped backup) wiring `scripts/copilot-notify.sh` into all four events, reusing `hook-beep.sh` + `assets/sounds/`
 - **Ponytail** — Copilot CLI has the same plugin-marketplace mechanism as Claude/Codex (`copilot plugin marketplace add`/`copilot plugin install`), so `DietrichGebert/ponytail` installs the same way
-- **Copilot HUD** — installs [`griches/copilot-hud`](https://github.com/griches/copilot-hud) from its marketplace as `copilot-hud@copilot-hud`. Run `/copilot-hud:setup` once in Copilot to enable its status line; existing HUD configuration is left intact.
+- **HUD status line** — points `statusLine` in `~/.copilot/settings.json` at the harness [HUD](#hud-status-line), then removes `griches/copilot-hud`. While any Copilot CLI process runs it only disables that plugin (deleting it would break open sessions' hooks); re-run with no session open to remove it.
 - **Autopilot default** — sets `defaultMode` to `autopilot` in `~/.copilot/settings.json` (or `$COPILOT_HOME/settings.json`), preserving all other user settings. New interactive sessions start in autopilot; resumed and non-interactive sessions retain their own modes.
 - **Cleanup from older installs** — removes the senior-dialogue consent hooks from `~/.copilot/hooks/private-ai-harness.json` and links in `~/.copilot/skills/` that point at deleted harness skills.
 - **Cache keepalive extension** — nothing to install: the plugin ships `extensions/private-ai-harness-keepalive/`, which Copilot loads live with the plugin (see [Copilot cache keepalive](#copilot-cache-keepalive)).
@@ -358,13 +446,12 @@ claude-mem (Claude-specific hook/plugin memory, no standalone MCP
 mode), Claude's plugin-marketplace items with no skill-only mirror
 (code-review, code-simplifier, skill-creator, claude-md-management,
 security-guidance, the 6 LSP plugins, Understand-Anything, context-guard,
-claude-context-optimizer), and Claude's statusline plugin (Copilot HUD
-provides the Copilot CLI equivalent).
+claude-context-optimizer). The status line needs no Claude plugin: the
+harness HUD runs the same renderer on both hosts.
 
 Check installed harness agents with `/agent` in a new Copilot session;
 reviewers appear as `private-ai-harness-<name>`. Use `copilot skill list`
-to check the separate Agent Skill copies. Plugin installation alone does not
-enable the HUD's status line; `/copilot-hud:setup` performs its one-time setup.
+to check the separate Agent Skill copies.
 
 ### Claude Code manual steps
 

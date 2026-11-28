@@ -1,0 +1,20 @@
+{
+  "description": "HUD: record sub-agents for scripts/hud/statusline.mjs",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hud/claude-hook.mjs\" 2>/dev/null || true" }] }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hud/claude-hook.mjs\" 2>/dev/null || true" }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hud/claude-hook.mjs\" 2>/dev/null || true" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hud/claude-hook.mjs\" 2>/dev/null || true" }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Agent|Task", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hud/claude-hook.mjs\" 2>/dev/null || true" }] }
+    ]
+  }
+}

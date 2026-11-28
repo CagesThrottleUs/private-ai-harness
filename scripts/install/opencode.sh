@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install private-ai-harness tooling for opencode (opencode.ai) from this checkout.
-# Run from any directory: bash scripts/install-opencode.sh
+# Run from any directory: bash scripts/install/opencode.sh
 #
 # opencode's skill format is identical to Claude Code's SKILL.md — skills
 # written for Claude Code work in opencode unmodified — and it reads a global
@@ -11,7 +11,7 @@
 # adapts agents/*.md into ~/.config/opencode/agents/ subagents that inherit the
 # invoking primary agent's model and permissions.
 #
-# What this script ports from install-claude.sh:
+# What this script ports from install/claude.sh:
 #   - host-agnostic CLI tools (rtk, ffmpeg)
 #   - Context7 MCP, registered via `opencode mcp add`
 #   - this repo's skills/ directory, symlinked into opencode's global skill
@@ -50,7 +50,7 @@ clone_or_pull() {  # $1=git url  $2=dest
   fi
 }
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OPENCODE_HOME="${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}"
 GLOBAL_AGENTS="$OPENCODE_HOME/AGENTS.md"
 GLOBAL_SKILLS="$OPENCODE_HOME/skills"

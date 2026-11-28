@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Install tools required by the AI harness.
-# Run from any directory: bash scripts/install-claude.sh
+# Run from any directory: bash scripts/install/claude.sh
 #
-# Steps 1-18 run automatically. Step 9 self-installs this repo as a Claude plugin.
+# Steps 1-19 run automatically. Step 9 self-installs this repo as a Claude plugin.
 # Step 10 installs the Codex plugin and custom-agent adapters when Codex exists.
 # Steps 11-14 inject the global Claude Code guidance blocks (step 11 also
 # installs the caveman output style and sets it as the default).
 # Step 15 installs the commit-msg git hook in the current project.
 # Step 17 installs cost-visibility plugins (context-guard, claude-context-optimizer).
 # Step 18 installs the ponytail (YAGNI/lazy-dev) plugin.
+# Step 19 points the status line at the harness HUD (scripts/hud/statusline.mjs).
 
 set -euo pipefail
 
@@ -179,7 +180,7 @@ echo ""
 echo "9. private-ai-harness plugin (skills + agents)"
 
 # Resolve repo root relative to this script — works from any CWD
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 info "Repo root: $REPO_ROOT"
 
 if ! check_cmd claude; then
@@ -204,11 +205,11 @@ echo ""
 echo "10. Codex plugin (skills + custom agents)"
 if ! check_cmd codex; then
   warn "codex CLI not found — skipping Codex installation"
-  warn "Run later: bash $REPO_ROOT/scripts/install-codex.sh"
+  warn "Run later: bash $REPO_ROOT/scripts/install/codex.sh"
 else
-  bash "$REPO_ROOT/scripts/install-codex.sh" \
+  bash "$REPO_ROOT/scripts/install/codex.sh" \
     && ok "private-ai-harness installed for Codex" \
-    || warn "Codex installation failed — run scripts/install-codex.sh for details"
+    || warn "Codex installation failed — run scripts/install/codex.sh for details"
 fi
 echo ""
 
@@ -489,6 +490,20 @@ else
   claude plugin install ponytail@ponytail \
     && ok "ponytail installed" \
     || warn "ponytail install failed"
+fi
+echo ""
+
+# ── 19. HUD status line ──────────────────────────────────────────────────────
+# Same renderer as Copilot (scripts/hud/statusline.mjs); the plugin's
+# hooks/hud.json records sub-agents. Once it is the status line, the
+# session-optimizer statusline plugin it supersedes is removed.
+echo "19. HUD status line"
+source "$REPO_ROOT/scripts/install/hud.sh"
+install_hud "$HOME/.claude/settings.json"
+if [[ "$HUD_SET" == 1 ]] && check_cmd claude && claude plugin list 2>/dev/null | grep -q 'statusline@session-optimizer-marketplace'; then
+  claude plugin uninstall statusline@session-optimizer-marketplace \
+    && ok "session-optimizer statusline plugin removed" \
+    || warn "uninstall failed — run: claude plugin uninstall statusline@session-optimizer-marketplace"
 fi
 echo ""
 

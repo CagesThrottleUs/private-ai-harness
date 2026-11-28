@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install private-ai-harness for GitHub Copilot from this checkout.
-# Run from any directory: bash scripts/install-copilot.sh
+# Run from any directory: bash scripts/install/copilot.sh
 #
-# Mirrors install-claude.sh's optional-tool lineup where a real Copilot
+# Mirrors install/claude.sh's optional-tool lineup where a real Copilot
 # equivalent exists. Everything below was verified against the actual CLIs
 # installed on the reference machine (not just docs/web search) before being
 # wired in — see the "not ported" summary at the end for what has no
@@ -23,7 +23,7 @@ fail() { echo -e "${RED}✖${RESET} $*" >&2; }
 
 check_cmd() { command -v "$1" &>/dev/null; }
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COPILOT_HOME="${COPILOT_HOME:-$HOME/.copilot}"
 GLOBAL_INSTRUCTIONS="$COPILOT_HOME/copilot-instructions.md"
 GLOBAL_CONFIG="$COPILOT_HOME/config.json"
@@ -43,7 +43,7 @@ if ! check_cmd python3; then
   exit 1
 fi
 
-# clone fresh, or fast-forward an existing checkout (mirrors install-claude.sh)
+# clone fresh, or fast-forward an existing checkout (mirrors install/claude.sh)
 clone_or_pull() {  # $1=git url  $2=dest
   if [[ -d "$2/.git" ]]; then
     git -C "$2" pull --ff-only --quiet && ok "updated $(basename "$2")" || warn "pull failed: $(basename "$2")"
@@ -130,7 +130,7 @@ if check_cmd rtk; then
     && ok "rtk Copilot hook + instructions installed" \
     || warn "rtk init -g --copilot failed — check output above"
 else
-  warn "rtk not found — skipping (see install-claude.sh step 1)"
+  warn "rtk not found — skipping (see install/claude.sh step 1)"
 fi
 echo ""
 
@@ -181,7 +181,7 @@ echo "5. Android skills (Kotlin, Compose, KMP, testing, performance)"
 mkdir -p "$ANDROID_SKILLS_SRC" "$GLOBAL_SKILLS_DIR"
 
 # 5a. npx skills add — chrisbanes, ceorkm, baoyu, hamen, drjacky (same tool
-# install-claude.sh already uses; --agent github-copilot targets Copilot
+# install/claude.sh already uses; --agent github-copilot targets Copilot
 # directly instead of Claude Code)
 if check_cmd npx; then
   info "npx skills add chrisbanes/skills";            npx --yes skills add chrisbanes/skills            --agent github-copilot -g -y && ok "chrisbanes/skills"      || warn "chrisbanes/skills failed"
@@ -213,7 +213,7 @@ clone_or_pull "https://github.com/Meet-Miyani/compose-skill.git" "$MEET_MIYANI"
 copy_skills_from "$MEET_MIYANI" && ok "Meet-Miyani/compose-skill copied" || warn "Meet-Miyani/compose-skill copy failed"
 
 # 5e. rcosteira79 + aldefy — installed via Claude's plugin marketplace in
-# install-claude.sh, which has no Copilot equivalent; the underlying
+# install/claude.sh, which has no Copilot equivalent; the underlying
 # SKILL.md content is plain markdown, so clone the source repos directly
 # instead (bypasses the marketplace layer entirely)
 RCOSTEIRA="$ANDROID_SKILLS_SRC/android-skills-rcosteira79"
@@ -238,21 +238,30 @@ copilot plugin install ponytail@ponytail \
   || warn "ponytail install failed"
 echo ""
 
-# ── 7. Copilot HUD (status-line plugin) ────────────────────────────────────────
-echo "7. Copilot HUD (status-line plugin)"
-if ! check_cmd node; then
-  warn "node not found — HUD renderer requires Node.js 18+"
+# ── 7. HUD status line ─────────────────────────────────────────────────────────
+# scripts/hud/statusline.mjs renders it; extensions/private-ai-harness-hud (loaded
+# live with the plugin) records sub-agents and quota. It replaces copilot-hud,
+# whose upstream left its agent-status, cross-session and SDK-rename bugs
+# unfixed (griches/copilot-hud#16, #17, #18).
+echo "7. HUD status line"
+source "$REPO_ROOT/scripts/install/hud.sh"
+install_hud "$SETTINGS_FILE"
+# copilot-hud is only ever disabled here, never uninstalled: a session that is
+# still open keeps its hooks loaded and rejects every tool call once their
+# scripts are deleted, and an open session cannot be detected reliably (npm
+# installs run as node, VS Code runs its own Copilot runtime).
+if [[ "$HUD_SET" == 1 ]] && copilot plugin list 2>/dev/null | grep -q 'copilot-hud@copilot-hud'; then
+  copilot plugin disable copilot-hud@copilot-hud &>/dev/null \
+    && ok "copilot-hud disabled for new sessions" \
+    || warn "copilot-hud disable failed — run: copilot plugin disable copilot-hud@copilot-hud"
+  info "Once no Copilot session is open: copilot plugin uninstall copilot-hud@copilot-hud"
 fi
-if ! check_cmd jq; then
-  warn "jq not found — HUD tool and agent activity tracking requires jq"
+if [[ "$HUD_SET" == 1 ]]; then
+  # Files /copilot-hud:setup left outside the plugin. None is a hook, so an
+  # open session survives their removal.
+  rm -rf "$COPILOT_HOME/extensions/copilot-hud" "$COPILOT_HOME/hud-state"
+  rm -f "$COPILOT_HOME/copilot-hud.sh" "$COPILOT_HOME/hud-state.json" "$COPILOT_HOME/hud-quota.json" "$COPILOT_HOME/hud-probe.jsonl"
 fi
-copilot plugin marketplace add griches/copilot-hud \
-  && ok "copilot-hud marketplace registered" \
-  || warn "copilot-hud marketplace add failed — may already be registered"
-copilot plugin install copilot-hud@copilot-hud \
-  && ok "copilot-hud installed" \
-  || warn "copilot-hud install failed"
-echo "Run /copilot-hud:setup once in Copilot to enable the status line."
 echo ""
 
 # ── 8. Audio feedback (hooks) ─────────────────────────────────────────────────
@@ -377,8 +386,8 @@ echo "                      plugins, Understand-Anything, context-guard,"
 echo "                      claude-context-optimizer — Claude's plugin-marketplace"
 echo "                      system has no Copilot counterpart (installed-plugins/"
 echo "                      exists in ~/.copilot/ but is unused on this machine)"
-echo "  Claude statusline — Claude's plugin is not portable; Copilot HUD provides"
-echo "                      a Copilot CLI status line after /copilot-hud:setup"
+echo "  Claude statusline — not needed: the harness HUD (step 7) renders the same"
+echo "                      scripts/hud/statusline.mjs for Copilot and Claude Code"
 echo "═══════════════════════════════════════════"
 echo "Start a new Copilot CLI / Copilot Chat session to pick up the changes."
 echo "Verify: ask Copilot to list its available skills; run 'copilot mcp list'."

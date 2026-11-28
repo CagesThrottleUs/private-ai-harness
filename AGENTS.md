@@ -13,7 +13,7 @@ This repo is a **Claude Code, Codex, and GitHub Copilot plugin** — no
 application code, no build step, no test suite. Skills are shared and loaded
 raw by all three hosts. Claude refreshes them on `/reload-plugins`; Codex
 loads plugin changes in a new session after reinstalling the local plugin;
-Copilot picks up a re-run of `install-copilot.sh` on its next session (no
+Copilot picks up a re-run of `scripts/install/copilot.sh` on its next session (no
 plugin-reload step of its own).
 
 | Directory | Role |
@@ -23,13 +23,21 @@ plugin-reload step of its own).
 | `skills/engineer/catalogue.md` | The tool catalogue: every skill and subagent grouped by job, with use-when, outputs, and each subagent's required inputs. `/engineer` reads it to pick tools; humans browse it directly |
 | `skills/engineer/scripts/catalogue-check` | Stdlib Python drift check: exits 1 when the catalogue and the skills/agents on disk disagree (missing, extra, or duplicate rows) |
 | `agents/<name>.md` | Canonical reviewer definition; Claude loads it directly, and Codex, opencode, and Copilot adapters are generated from it |
-| `scripts/install-claude.sh` | One-shot shared + detected-host environment setup (Claude Code primary, also chains Codex install) |
-| `scripts/install-codex.sh` | Codex plugin, custom-agent, global-guidance, and sound-notify installer |
-| `scripts/install-opencode.sh` | opencode installer — symlinks `skills/` natively (removing links to deleted harness skills and the retired senior-dialogue consent plugin), registers Context7 MCP, installs sound plugin, commit-msg hook, adapts `agents/*.md` to opencode subagents, AGENTS.md guidance |
-| `scripts/install-copilot.sh` | Copilot installer — registers this checkout as a local marketplace and loads the harness plugin live on new sessions (no copying), retains per-skill symlinks (removing links to deleted harness skills), adapts `agents/*.md` to native user-level custom agents and Agent Skills via `install-copilot-agents.py`, installs RTK, Context7, UI/Android skills, ponytail, and the copilot-hud plugin; merges `defaultMode: autopilot` into `~/.copilot/settings.json` without replacing existing settings; wires sound hooks (dropping the retired senior-dialogue consent hooks) and global guidance. HUD status-line setup remains `/copilot-hud:setup` in Copilot. |
+| `scripts/install/claude.sh` | One-shot shared + detected-host environment setup (Claude Code primary, also chains Codex install); step 19 points Claude's `statusLine` at the HUD and removes session-optimizer's `statusline` plugin |
+| `scripts/install/codex.sh` | Codex plugin, custom-agent, global-guidance, and sound-notify installer |
+| `scripts/install/opencode.sh` | opencode installer — symlinks `skills/` natively (removing links to deleted harness skills and the retired senior-dialogue consent plugin), registers Context7 MCP, installs sound plugin, commit-msg hook, adapts `agents/*.md` to opencode subagents, AGENTS.md guidance |
+| `scripts/install/copilot.sh` | Copilot installer — registers this checkout as a local marketplace and loads the harness plugin live on new sessions (no copying), retains per-skill symlinks (removing links to deleted harness skills), adapts `agents/*.md` to native user-level custom agents and Agent Skills via `install-copilot-agents.py`, installs RTK, Context7, UI/Android skills, and ponytail; points `statusLine` at the HUD via `scripts/install/hud.sh` and, once it is set, disables `griches/copilot-hud` (never uninstalls it, since deleting a plugin's hook scripts makes open sessions reject every tool call); merges `defaultMode: autopilot` into `~/.copilot/settings.json` without replacing existing settings; wires sound hooks (dropping the retired senior-dialogue consent hooks) and global guidance. |
+| `scripts/install/set-statusline.py` | Merge `statusLine` into Copilot's or Claude's `settings.json` atomically; replaces an empty, harness, or superseded HUD (copilot-hud, session-optimizer) but keeps any other custom command (exit 3) unless `--force`; `--selftest` |
+| `scripts/install/hud.sh` | Shared installer step (`install_hud <settings>`): announced Symbols Nerd Font install (`PAH_NO_NERD_FONT=1` skips), then `set-statusline.py`; sets `HUD_SET=1` only when the HUD became the status line, so callers retire old HUDs only then |
 | `scripts/codex-notify.sh` | Adapter: Codex's single `notify` hook → `hook-beep.sh` event names |
 | `scripts/copilot-notify.sh` | Adapter: Copilot CLI's per-event hooks (`sessionStart`/`agentStop`/`preToolUse`/`postToolUse`) → `hook-beep.sh` event names, invoked with the target event name as an argument since Copilot's own hook payloads don't always name the firing event |
 | `scripts/opencode-notify-plugin.js` | opencode plugin (auto-loaded from `plugin/`): maps tool executes (blocking `tool.execute.before`/`after` hooks, NOT bus events) plus bus events (`session.idle`/`session.error`/`session.compacted`/`permission.asked`) → `hook-beep.sh` event names |
+| `scripts/hud/statusline.mjs` | Host-neutral HUD renderer (Copilot and Claude Code `statusLine.command`); strips escape sequences and control characters from every host, agent and git string before printing; model/effort, project, branch, session, elapsed; context, quota or Claude rate limits, credits; and an agents line with running/idle/done/failed/cancelled sub-agents. Colour by role in four visibility tiers (state, identity, context, structure; project hue chosen from its name; each agent a launch-order hue, faded once stopped; no purple) at truecolor/256/16 depth; `--icons nerd` adds Codicons from a Nerd Font (installers install Symbols Nerd Font), `unicode` needs none; `--preview` shows every state, `--selftest` covers normalisation, layout and width fitting |
+| `scripts/hud/state.mjs` | Shared HUD state under `~/.private-ai-harness/hud/`: per-session directory (mode 0700) with `session.json`, `quota.json` and one file per agent, so sessions never share a file; quota only moves forward; prunes only session-shaped directories idle 7 days |
+| `scripts/hud/workdir.mjs` | Resolves each tool call's working directory (`path`, `paths`, `cd`, `git -C`) to a git worktree of the session's own repository (shared git common dir), cached per directory, so the HUD follows the worktree an agent works in rather than the shell's checkout |
+| `scripts/hud/claude-hook.mjs` | Claude Code HUD feeder, wired by `hooks/hud.json`: `SubagentStart`/`SubagentStop`/`Stop` (`background_tasks[]`) and the `Agent` tool; ignores Copilot-shaped payloads and always exits 0 |
+| `extensions/private-ai-harness-hud/extension.mjs` | Copilot CLI HUD feeder, loaded live with the plugin: sub-agents from `subagent.*` events (`cancelled: true` → cancelled) reconciled with `session.rpc.tasks.list()` on `session.background_tasks_changed` (catches idle agents resumed by `write_agent`), quota from `assistant.usage`, reasoning effort from `rpc.model.getCurrent()`, and per-session/per-agent worktrees from `tool.execution_start`; `--selftest` covers the mappings and command parsing |
+| `extensions/lib/copilot-sdk.mjs` | Shared by the Copilot extensions (not an extension itself): resolves the SDK under either alias (`@microsoft` since CLI 1.0.113, `@github` before) and detects the CLI version |
 | `extensions/private-ai-harness-keepalive/extension.mjs` | Copilot CLI extension, loaded live with the plugin (no install step): keeps the main session's prompt cache warm while the human is away — one message at `cacheExpiresAt` − lead between turns, stopping when spend + next keepalive > min(cap, rebuild saved), then compacting; mid-turn, a main-agent pre-tool hook caps sync `bash`/`read_bash` waits at expiry − lead and runs a sync `task` in background on short caches; `/break:long` compacts now (skipped when only keepalives ran since the last compaction; slow compactions are awaited, never failed), a manual `/compact` also pauses keepalives until the next human message, `/break:off` disables for the session; `ttlSeconds` shortens the assumed cache life for testing; `arm: "control"` runs the same decisions in shadow without sending, capping or compacting, and every human return between turns logs real cache-read/write tokens and cost so `--report` can compare arms; `--selftest` covers the decision logic |
 | `scripts/install-codex-agents.py` | Deterministic Markdown-to-Codex-TOML agent adapter |
 | `scripts/install-opencode-agents.py` | Deterministic Markdown-to-opencode-subagent adapter (renders `agents/*.md` → `private-ai-harness-<name>.md` in opencode's global agents dir, `mode: subagent`, no `model` → inherits the invoking agent's model) |
@@ -37,7 +45,7 @@ plugin-reload step of its own).
 | `scripts/configure-copilot.py` | Merge `defaultMode: autopilot` into Copilot's `settings.json` without discarding other user settings |
 | `scripts/commit-msg.sh` | Conventional Commits enforcement hook |
 | `scripts/hook-beep.sh` | Claude Code hook: plays a sound on tool/notification/stop/compact/permission events |
-| `hooks/*.json` | Claude Code hook manifests: sound feedback via `scripts/hook-beep.sh` |
+| `hooks/*.json` | Claude Code hook manifests: sound feedback via `scripts/hook-beep.sh`; `hooks/hud.json` feeds the HUD. Copilot also runs plugin hooks, so every hook command must exit 0 (`|| true`): a failing hook makes Copilot reject the tool call |
 | `assets/sounds/` | Default beep sound files, ported from voicemode (MIT) so the sound survives uninstalling that plugin |
 | `.claude-plugin/plugin.json` | Claude Code plugin manifest (name, version) |
 | `.claude-plugin/marketplace.json` | Local marketplace manifest used by Claude and supported by Codex as a legacy-compatible marketplace |
@@ -291,7 +299,7 @@ A delivery metric is a **guardrail**, not the needle. "Deployment frequency is e
 
 ## External skills loaded at install time
 
-These are installed via `scripts/install-claude.sh` and available alongside this plugin.
+These are installed via `scripts/install/claude.sh` and available alongside this plugin.
 
 | Source | What it adds |
 |--------|-------------|
@@ -301,7 +309,7 @@ These are installed via `scripts/install-claude.sh` and available alongside this
 | `DietrichGebert/ponytail` | YAGNI/lazy-dev ladder — reach for stdlib/native/existing-dependency before new code; installed for every host (Claude Code and Copilot via `plugin marketplace add`/`plugin install`, Codex via `codex plugin marketplace add`/`codex plugin add`, opencode via a `plugin` entry in `~/.config/opencode/opencode.json` plus its `skills/` symlinked into opencode's global skill dir) |
 | Android skill pack (step 16) | Kotlin/Compose/KMP: `chrisbanes/skills`, `skydoves/android-testing-skills`, `skydoves/compose-performance-skills`, `rcosteira79/android-skills`, `new-silvermoon/awesome-android-agent-skills`, `aldefy/compose-skill`, `hamen/compose_skill`, `Meet-Miyani/compose-skill`, `Drjacky/claude-android-ninja`, `ceorkm/mobile-app-ui-design`, `jimliu/baoyu-skills` — overlapping by design; the `android-advisor` overlay resolves precedence per sub-task |
 
-> `mukul975/Anthropic-Cybersecurity-Skills` (754 skills) is commented out in `scripts/install-claude.sh` — uncomment to enable.
+> `mukul975/Anthropic-Cybersecurity-Skills` (754 skills) is commented out in `scripts/install/claude.sh` — uncomment to enable.
 
 ---
 
@@ -374,7 +382,10 @@ installer re-run after a source change.
 `extensions/<name>/extension.mjs` files are Copilot CLI extensions. Copilot
 loads them live from this checkout as part of the plugin; there is no install
 step and no build. After changing one, run `extensions_reload` (or start a new
-session) and, for the keepalive, its `--selftest`. Live-test keepalive timing
+session) and its `--selftest`. Shared code goes in `extensions/lib/` (Copilot
+only loads `extensions/<name>/extension.mjs`, so a lib file is never started
+on its own); load the SDK through `extensions/lib/copilot-sdk.mjs`, never by a
+hardcoded alias. Live-test keepalive timing
 with a short `ttlSeconds` in `~/.private-ai-harness/keepalive.json`, then delete
 it: the file is shared by every session. Don't return `additionalContext` from
 an extension pre-tool hook: Copilot delivers it as a steering message, which

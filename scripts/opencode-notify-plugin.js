@@ -17,7 +17,7 @@
 //
 // This file gets copied (not symlinked) into ~/.config/opencode/plugin/, so
 // it cannot find hook-beep.sh next to itself at runtime the way codex-notify.sh
-// can (that one stays in place inside the repo checkout). install-opencode.sh
+// can (that one stays in place inside the repo checkout). install/opencode.sh
 // substitutes __HOOK_BEEP_PATH__ below with the absolute path to this repo's
 // scripts/hook-beep.sh at install time.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install private-ai-harness for Codex from this checkout.
-# Run from any directory: bash scripts/install-codex.sh
+# Run from any directory: bash scripts/install/codex.sh
 
 set -euo pipefail
 
@@ -15,7 +15,7 @@ info() { echo -e "${CYAN}→${RESET} $*"; }
 warn() { echo -e "${YELLOW}⚠${RESET} $*"; }
 fail() { echo -e "${RED}✖${RESET} $*" >&2; }
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 GLOBAL_AGENTS="$CODEX_HOME/AGENTS.md"
 INSTALL_GLOBAL_GUIDANCE=1
@@ -23,7 +23,7 @@ INSTALL_GLOBAL_GUIDANCE=1
 if [[ "${1:-}" == "--no-global-guidance" ]]; then
   INSTALL_GLOBAL_GUIDANCE=0
 elif [[ $# -gt 0 ]]; then
-  fail "usage: bash scripts/install-codex.sh [--no-global-guidance]"
+  fail "usage: bash scripts/install/codex.sh [--no-global-guidance]"
   exit 2
 fi
 

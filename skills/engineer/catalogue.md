@@ -65,6 +65,31 @@ What to build and why.
 | `android-advisor` | Android, Kotlin, Compose, or KMP work | Which installed Android skill wins for each sub-task, and in what order |
 | `domain-overlay` | Several installed skills overlap in one technology domain | The pattern for writing a `<domain>-advisor` like `android-advisor` |
 
+#### Interface and visual design (installed alongside the harness)
+
+These come from other repos (`pbakaus/impeccable`, `Leonxlnx/taste-skill`)
+and are installed by `scripts/install/claude.sh` and
+`scripts/install/copilot.sh`, so `catalogue-check` does not track them. Most
+are written for the web; their principles (hierarchy, restraint, semantic
+colour) carry to terminal UIs such as the HUD. Pick by the symptom:
+
+- **Not sure what's wrong:** `critique` (hierarchy, information architecture,
+  overall quality) or `audit` (accessibility, theming, responsiveness, with
+  severities).
+- **Too gray or flat:** `colorize`, a small purposeful palette with semantic
+  colour.
+- **Too loud:** `quieter`. **Too safe or boring:** `bolder`. **Too busy:**
+  `distill`.
+- **Almost done:** `polish` for alignment, spacing, and consistency;
+  `normalize` to match a design system.
+- **Specific concerns:** `clarify` (copy and labels), `adapt` (sizes and
+  platforms), `harden` (overflow, errors, i18n), `animate` and `delight`
+  (motion and personality), `onboard` (empty states, first run), `optimize`
+  (rendering speed), `extract` (tokens and components).
+- **Building from scratch:** `impeccable` (umbrella for all of the above),
+  `frontend-design`, `design-taste-frontend`; `brandkit` for brand boards and
+  identity images.
+
 ### Build
 
 | Tool | Use when | You get |
