@@ -9,6 +9,8 @@
 // Sub-agent sources, keyed by the toolCallId of the `task` call:
 //   subagent.started / completed / failed   lifecycle; completed carries
 //                                            `cancelled: true` for a stopped agent
+//   tool.execution_start                    the git worktree a tool call works in,
+//                                            per sub-agent (agentId) or for the session
 //   session.background_tasks_changed        then session.rpc.tasks.list(): the
 //                                            runtime's own status, which also
 //                                            catches idle agents that write_agent
@@ -22,7 +24,8 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadJoinSession } from "../lib/copilot-sdk.mjs";
-import { HUD_DIR, pruneStaleSessions, readAgents, updateAgent, writeQuota, writeSession } from "../../scripts/hud/state.mjs";
+import { HUD_DIR, pruneStaleSessions, readAgents, readSession, updateAgent, writeQuota, writeSession } from "../../scripts/hud/state.mjs";
+import { createWorktreeResolver, dirFromCommand, pathFromTool } from "../../scripts/hud/workdir.mjs";
 
 const RECONCILE_DEBOUNCE_MS = 200;
 
@@ -147,8 +150,34 @@ async function main() {
     } catch (err) { logError("model.getCurrent", err, sessionId); }
   }
 
+  // Where the session and each sub-agent last worked: a worktree the agent
+  // created shows up here though the shell stays in the starting checkout.
+  const resolveWorktree = createWorktreeResolver({ cwd: process.cwd() });
+  let sessionWorkdir = readSession(sessionId)?.workdir ?? null;
+  const agentByAgentId = new Map();
+  const agentWorkdir = new Map();
+  function trackWorkdir(event) {
+    const workdir = resolveWorktree(event.data?.toolName, event.data?.arguments);
+    if (!workdir) return;
+    if (!event.agentId) {
+      if (workdir !== sessionWorkdir) writeSession(sessionId, { workdir });
+      sessionWorkdir = workdir;
+      return;
+    }
+    let id = agentByAgentId.get(event.agentId);
+    if (!id) {
+      id = readAgents(sessionId).find((a) => a.agentId === event.agentId)?.id;
+      if (id) agentByAgentId.set(event.agentId, id);
+    }
+    if (id && agentWorkdir.get(id) !== workdir) {
+      updateAgent(sessionId, id, { workdir });
+      agentWorkdir.set(id, workdir);
+    }
+  }
+
   session.on((event) => {
     try {
+      if (event.type === "tool.execution_start") return trackWorkdir(event);
       if (event.type === "session.background_tasks_changed") return scheduleReconcile();
       // A sub-agent's own model change carries its agentId; only the main one counts.
       if (event.type === "session.model_change" && !event.agentId) return void refreshModel();
@@ -211,6 +240,21 @@ async function selftest() {
   check("quota: premium_interactions preferred", q.id === "premium_interactions" && q.used === 11720 && q.entitlement === 20000);
   check("quota: falls back to most-used limited", quotaFromSnapshots({ a: { entitlementRequests: 10, usedRequests: 1 }, b: { entitlementRequests: 10, usedRequests: 5 } }).id === "b");
   check("quota: unlimited or missing gives null", quotaFromSnapshots({ chat: snaps.chat }) === null && quotaFromSnapshots(undefined) === null);
+
+  check("workdir: last cd or git -C in a command, quotes and subshells handled",
+    dirFromCommand('cd /a && make && cd "/b c"') === "/b c" && dirFromCommand("(cd /w && ls)") === "/w" &&
+    dirFromCommand("git -C /r status && cd /s") === "/s" && dirFromCommand("git -C ~/x log") === "~/x");
+  check("workdir: variables, globs and non-cd text are not guessed",
+    dirFromCommand("cd $HOME") === null && dirFromCommand("echo cd") === null && dirFromCommand(undefined) === null);
+  check("workdir: path from file tools and search paths",
+    pathFromTool("edit", { path: "/p/f.js" }) === "/p/f.js" && pathFromTool("glob", { paths: ["/q", "/r"] }) === "/q" &&
+    pathFromTool("grep", { paths: "/g" }) === "/g" && pathFromTool("sql", { query: "x" }) === null);
+  const fakeGit = (tops) => (dir) => tops[dir] ?? null;
+  const tmp = process.env.TMPDIR?.replace(/\/$/, "") || "/tmp";
+  const resolveWt = createWorktreeResolver({ cwd: tmp, git: fakeGit({
+    [tmp]: { top: tmp, common: "/repo/.git" }, "/": { top: "/other", common: "/other/.git" } }) });
+  check("workdir: a worktree of the same repository resolves, another repository does not",
+    resolveWt("view", { path: tmp }) === tmp && resolveWt("view", { path: "/" }) === null);
 
   if (failures.length) {
     console.error(`hud selftest: ${failures.length}/${total} failed\n- ${failures.join("\n- ")}`);

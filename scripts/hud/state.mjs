@@ -3,7 +3,7 @@
 //
 // Layout: $PRIVATE_AI_HARNESS_HUD_DIR (default ~/.private-ai-harness/hud)
 //   quota-<host>.json                account-wide quota, any session may refresh it
-//   <sessionId>/session.json         facts the statusline stdin lacks (reasoning effort)
+//   <sessionId>/session.json         facts the statusline stdin lacks (effort, workdir)
 //   <sessionId>/agents/<id>.json     one file per sub-agent
 //
 // One file per agent means concurrent writers (parallel hook processes, or a
@@ -61,10 +61,13 @@ export function readAgents(sessionId, dir = HUD_DIR) {
   return names.filter((n) => n.endsWith(".json")).map((n) => readJson(join(d, n))).filter((a) => a?.id);
 }
 
-// Session facts a host's statusline stdin lacks (Copilot omits reasoning effort).
+// Session facts a host's statusline stdin lacks (Copilot omits reasoning
+// effort and the worktree the agent actually works in). Merges, so each
+// writer updates only its own fields.
 export function writeSession(sessionId, data, dir = HUD_DIR) {
   if (!isSafeId(sessionId)) return;
-  try { writeJson(join(dir, sessionId, "session.json"), { ...data, updatedAt: Date.now() }); } catch { /* best-effort */ }
+  const file = join(dir, sessionId, "session.json");
+  try { writeJson(file, { ...(readJson(file) ?? {}), ...data, updatedAt: Date.now() }); } catch { /* best-effort */ }
 }
 
 export const readSession = (sessionId, dir = HUD_DIR) => (isSafeId(sessionId) ? readJson(join(dir, sessionId, "session.json")) : null);

@@ -21,11 +21,12 @@
 // Preview:  node statusline.mjs --preview   (every state, this terminal's colours)
 // Selftest: node statusline.mjs --selftest
 import { execFileSync } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isatty, WriteStream } from "node:tty";
 import { fileURLToPath } from "node:url";
+import { isElsewhere } from "./workdir.mjs";
 import { HUD_DIR, newerQuota, readAgents, readQuota, readSession, updateAgent, writeQuota, writeSession } from "./state.mjs";
 
 const BAR_CELLS = 10;
@@ -38,36 +39,48 @@ export const visibleLength = (s) => [...s.replace(ANSI, "")].length;
 
 // Colour by role in four visibility tiers, so what needs attention reads first:
 //   1 act on it   bold, state colour       ctx %, quota %, running/failed agents
-//   2 identity    one hue per thing        model, project chip, branch, title, time, credits
+//   2 identity    one hue per thing        model, project, branch, title, time, credits
 //   3 context     muted                    labels, quiet agents
 //   4 structure   dim / faint              denominators, reset, separators, bar tracks
 // The hues sit around the wheel at one perceived lightness (OKLCH L≈80%, low
 // chroma), so each segment is recognisable without any of them shouting, and
-// nothing uses the terminal's pure white. Lavender is reserved for the model
-// (it echoes Copilot's own footer); neutrals are slate, never purple-tinted.
+// nothing uses the terminal's pure white. No purple anywhere: Copilot's own
+// footer is lavender, and the HUD should not blend into it.
 // Each role: [truecolor hex, 16-colour SGR fallback].
 export const THEME = Object.freeze({
   text: ["#cdd4de", "37"], // values: soft cool off-white
-  // Identities sit roughly 45° apart on the hue wheel, clear of the state
-  // hues (green, amber, rose), so no two segments read alike.
-  model: ["#c3a6e6", "35"], // violet
-  project: ["#a9cdf2", "1;34"], // sky, drawn as a chip on PROJECT_BG
+  // Identities sit apart on the hue wheel, clear of the state hues (green,
+  // amber, rose), so no two segments read alike.
+  model: ["#82b6f0", "34"], // azure
   branch: ["#86dcbf", "36"], // mint
-  title: ["#e9b3cf", "95"], // pink: session name
+  title: ["#f2b6c2", "95"], // rose-pink: session name
   time: ["#d3c49c", "93"], // sand: elapsed
   credits: ["#f4a283", "91"], // coral: money
   ok: ["#94d3a2", "32"],
   warn: ["#e8c07a", "33"],
   danger: ["#ea7f96", "31"],
-  idle: ["#a5b4e8", "34"],
+  idle: ["#8fb3d1", "36"], // steel
   // Neutrals are slate (cool blue-grey), not lavender, so purple stays the
   // model's alone.
   muted: ["#8d97a8", "2"],
   dim: ["#68717f", "2"],
   faint: ["#414854", "90"],
 });
-// Chip background for the project: a dark wash of its own hue.
-const PROJECT_BG = "#1e2a3a";
+// The project's colour comes from its name, so every shell on the same
+// project shares a colour and different projects look different at a glance.
+// These hues sit between the header's identity hues, at the same lightness.
+export const PROJECT_HUES = Object.freeze([
+  ["#c4dc8c", "92"], // lime
+  ["#86d4e4", "96"], // cyan
+  ["#ecd08a", "93"], // gold
+  ["#f2bf8f", "33"], // apricot
+]);
+
+export function projectHue(label) {
+  let h = 0;
+  for (const ch of label ?? "") h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return PROJECT_HUES[h % PROJECT_HUES.length];
+}
 
 function rgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -97,9 +110,7 @@ export function palette(depth) {
   const fg = (hex, sgr16) => (depth === "truecolor" ? `38;2;${rgb(hex).join(";")}`
     : depth === "256" ? `38;5;${to256(rgb(hex))}` : sgr16);
   for (const [role, [hex, sgr16]] of Object.entries(THEME)) col[role] = wrap(fg(hex, sgr16));
-  // 16 colours have no calm background, so the chip falls back to bold blue.
-  const bg = depth === "truecolor" ? `;48;2;${rgb(PROJECT_BG).join(";")}` : depth === "256" ? `;48;5;${to256(rgb(PROJECT_BG))}` : "";
-  col.chip = (s) => (depth === "none" || !s ? s : `\x1b[1;${fg(...THEME.project)}${bg}m ${s} \x1b[0m`);
+  col.hue = ([hex, sgr16]) => wrap(fg(hex, sgr16));
   return col;
 }
 
@@ -209,6 +220,9 @@ export function gitStatus(cwd) {
 // ── Lines ─────────────────────────────────────────────────────────────────────
 
 // Each header segment is a tier-2 identity with its own hue.
+// The worktree folder an agent works in, when it is not the shell's checkout.
+const worktreeTag = (dir, col) => ` ${col.dim("⌂")} ${col.muted(basename(dir))}`;
+
 const EFFORT_COST = { xhigh: "credits", max: "credits", high: "model" };
 
 function headerLine(n, git, col) {
@@ -216,8 +230,8 @@ function headerLine(n, git, col) {
   const effort = n.effort ? col[EFFORT_COST[n.effort] ?? "muted"](` ${n.effort}`) : "";
   return [
     n.model && `${col.model(n.model)}${effort}`,
-    project && col.chip(project),
-    git && `${col.dim("⎇ ")}${col.branch(git.branch)}${git.dirty ? col.warn("*") : ""}`,
+    project && col.bold(col.hue(projectHue(project))(project)),
+    git && `${col.dim("⎇ ")}${col.branch(git.branch)}${git.dirty ? col.warn("*") : ""}${git.worktree ? worktreeTag(git.worktree, col) : ""}`,
     n.sessionName && col.italic(col.title(n.sessionName.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80))),
     n.durationMs != null && col.time(duration(n.durationMs)),
   ];
@@ -265,9 +279,9 @@ export function visibleAgents(agents, now, recentMs) {
 // Only a running agent's name is full-strength text; the glyph carries the
 // state colour, and everything about a stopped agent recedes. Glyph shapes
 // differ per state, so the line still reads without colour.
-function agentText(a, now, col) {
+function agentText(a, now, col, cwd) {
   const name = `${a.name ?? "agent"}${a.parentId ? " ↳" : ""}`;
-  const type = a.type && a.type !== a.name ? ` ${col.dim(`[${a.type}]`)}` : "";
+  const type = `${a.type && a.type !== a.name ? ` ${col.dim(`[${a.type}]`)}` : ""}${isElsewhere(a.workdir, cwd) ? worktreeTag(a.workdir, col) : ""}`;
   const took = duration((a.endedAt ?? now) - (a.startedAt ?? now));
   switch (a.status) {
     case "running": return `${col.warn("●")} ${col.bold(col.text(name))}${type} ${col.muted(took)}`;
@@ -278,10 +292,10 @@ function agentText(a, now, col) {
   }
 }
 
-function agentsLine(agents, now, width, col) {
+function agentsLine(agents, now, width, col, cwd) {
   if (!agents.length) return null;
   const head = col.muted("agents");
-  const items = agents.map((a) => agentText(a, now, col));
+  const items = agents.map((a) => agentText(a, now, col, cwd));
   const s = sep(col);
   if (!width) return `${head} ${items.join(s)}`;
   // Drop agents from the end and say how many were hidden.
@@ -296,13 +310,18 @@ function agentsLine(agents, now, width, col) {
 export function render(input, { now = Date.now(), width, depth = "none", dir = HUD_DIR, recentMs = 120_000, git } = {}) {
   const col = palette(depth);
   const n = normalize(input);
-  n.effort ??= readSession(n.sessionId, dir)?.effort ?? null;
+  const session = readSession(n.sessionId, dir);
+  n.effort ??= session?.effort ?? null;
+  // Follow the worktree the agent works in, not the checkout the shell opened.
+  const worktree = isElsewhere(session?.workdir, n.cwd) ? session.workdir : null;
+  if (git === undefined) git = gitStatus(worktree ?? n.cwd);
+  if (git && worktree) git = { ...git, worktree };
   const quota = readQuota(n.host, dir);
   const agents = visibleAgents(readAgents(n.sessionId, dir), now, recentMs);
   return [
-    fit(headerLine(n, git === undefined ? gitStatus(n.cwd) : git, col), width, col),
+    fit(headerLine(n, git, col), width, col),
     fit(usageLine(n, quota, now, col), width, col),
-    agentsLine(agents, now, width, col),
+    agentsLine(agents, now, width, col, n.cwd),
   ].filter(Boolean).join("\n");
 }
 
@@ -434,6 +453,21 @@ function selftest() {
       render({ ...copilot, model: noEffort }, { now, dir, git: null }).startsWith("opus-5.5 xhigh") &&
       render(copilot, { now, dir, git: null }).startsWith("opus-5.5 high"));
     const out = render(copilot, { now, dir, git: { branch: "main", dirty: true } }).split("\n");
+    check("project: colour comes from the name, the same name always gets the same colour",
+      projectHue("PersonalCode/a") === projectHue("PersonalCode/a") && PROJECT_HUES.includes(projectHue("x")) &&
+      new Set(["a/one", "a/two", "a/three", "a/four", "b/five"].map(projectHue)).size > 1);
+    const wt = join(dir, "repo-task-wt");
+    mkdirSync(wt);
+    writeSession("s1", { workdir: wt }, dir);
+    updateAgent("s1", "t1", { workdir: wt }, dir);
+    const wtOut = render(copilot, { now, dir, git: { branch: "feat/task", dirty: false } }).split("\n");
+    check("worktree: branch and folder of the tree the agent works in",
+      wtOut[0].includes("⎇ feat/task ⌂ repo-task-wt") && wtOut[2].includes("● reviewer [explore] ⌂ repo-task-wt 2m"));
+    writeSession("s1", { workdir: copilot.cwd }, dir);
+    updateAgent("s1", "t1", { workdir: null }, dir);
+    check("worktree: no tag when the agent works in the shell's own checkout",
+      !render(copilot, { now, dir, git: { branch: "main", dirty: false } }).includes("⌂"));
+    check("session file merges: effort survives a workdir write", readSession("s1", dir)?.effort === "xhigh");
     check("render: header", out[0] === "opus-5.5 high │ PersonalCode/WallpaperMachine │ ⎇ main* │ Sync repo │ 10m");
     check("render: usage line without token counters",
       out[1] === "ctx ━───────── 14% 137.4k/1.0M │ quota ━━━━━━──── 59% 11720/20000 · 3d │ credits 143.64");
@@ -448,11 +482,11 @@ function selftest() {
     check("render: claude session never shows copilot quota",
       !render({ hook_event_name: "Status", session_id: "c1" }, { now, dir, git: null }).includes("quota"));
     const colorful = render(copilot, { now, dir, width: 50, depth: "truecolor", git: { branch: "main", dirty: true } }).split("\n");
-    check("render: coloured lines fit the same width", colorful.every((l) => visibleLength(l) <= 50) && colorful[0].includes("\x1b[38;2;195;166;230m"));
+    check("render: coloured lines fit the same width", colorful.every((l) => visibleLength(l) <= 50) && colorful[0].includes("\x1b[38;2;130;182;240m"));
     check("colour: depth from env", colorDepth({ COLORTERM: "truecolor" }) === "truecolor" && colorDepth({ TERM: "xterm-256color" }) === "256" &&
       colorDepth({ TERM: "xterm" }) === "16" && colorDepth({ NO_COLOR: "", COLORTERM: "truecolor" }) === "none" &&
       colorDepth({ PRIVATE_AI_HARNESS_HUD_COLORS: "256", COLORTERM: "truecolor" }) === "256");
-    check("colour: 256 fallback maps into the cube", palette("256").model("x") === "\x1b[38;5;182mx\x1b[0m" && palette("none").model("x") === "x");
+    check("colour: 256 fallback maps into the cube", palette("256").model("x") === "\x1b[38;5;111mx\x1b[0m" && palette("none").model("x") === "x");
     check("render: unsafe session id reads nothing", readAgents("../s1", dir).length === 0);
     check("git: outside a repo gives null", gitStatus(dir) === null);
   } finally {

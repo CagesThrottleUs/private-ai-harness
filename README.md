@@ -239,11 +239,18 @@ agents ● reviewer [explore] 2m │ ○ planner [task] idle │ ✓ probe [expl
 - **State:** `~/.private-ai-harness/hud/<sessionId>/agents/<id>.json`, one file
   per agent, so concurrent sessions and writers never collide. Sessions idle
   for 7 days are pruned.
+- **Worktrees:** the branch follows the git worktree the agent works in,
+  not the checkout the shell opened: `⎇ feat/x ⌂ repo-feat-x`. The
+  extension reads the working directory off each tool call (`path`,
+  `paths`, `cd`, `git -C`) and keeps only worktrees of the same repository.
+  Each agent on the agents line carries its own `⌂ <worktree>` tag.
 - **Colour:** four visibility tiers. Bold state colour for what to act on
-  (ctx %, quota %, running or failed agents); one hue per identity (violet
-  model, sky project chip, mint branch, pink title, sand time, coral
-  credits; effort turns coral at `xhigh`); slate for context (labels,
-  quiet agents); dim and faint for structure. Hues share one perceived lightness. 24-bit when
+  (ctx %, quota %, running or failed agents); one hue per identity (azure
+  model, mint branch, rose title, sand time, coral credits; effort turns
+  coral at `xhigh`); the project gets a colour chosen from its name, so
+  shells on different projects look different; slate for context
+  (labels, quiet agents); dim and faint for structure. No purple: it
+  would blend into Copilot's own footer. Hues share one perceived lightness. 24-bit when
   the terminal supports it, then 256 and 16 colours; force with
   `PRIVATE_AI_HARNESS_HUD_COLORS=truecolor|256|16|none`, or `NO_COLOR`.
 
