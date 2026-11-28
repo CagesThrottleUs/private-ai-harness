@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isatty, WriteStream } from "node:tty";
 import { fileURLToPath } from "node:url";
-import { HUD_DIR, readAgents, readQuota, readSession, updateAgent, writeQuota, writeSession } from "./state.mjs";
+import { HUD_DIR, newerQuota, readAgents, readQuota, readSession, updateAgent, writeQuota, writeSession } from "./state.mjs";
 
 const BAR_CELLS = 10;
 const GIT_TIMEOUT_MS = 800;
@@ -396,6 +396,11 @@ function selftest() {
       visibleLength(truncate(colored, 4)) === 4 && truncate(colored, 4).endsWith("\x1b[0m") && truncate("abc", 10) === "abc");
 
     writeQuota("copilot", { id: "premium_interactions", used: 11_720, entitlement: 20_000, resetDate: "2026-12-01T00:00:00Z" }, dir);
+    writeQuota("copilot", { id: "premium_interactions", used: 11_700, entitlement: 20_000, resetDate: "2026-12-01T00:00:00Z" }, dir);
+    check("quota: an older snapshot from another session never lowers usage", readQuota("copilot", dir).used === 11_720);
+    check("quota: a new billing period resets usage",
+      newerQuota({ used: 19_000, resetDate: "2026-12-01T00:00:00Z" }, { used: 20, resetDate: "2027-01-01T00:00:00Z" }) &&
+      newerQuota(null, { used: 1 }));
     const min = 60_000;
     updateAgent("s1", "t1", { name: "reviewer", type: "explore", status: "running", startedAt: now - 2 * min }, dir);
     updateAgent("s1", "t2", { name: "planner", type: "task", status: "idle", startedAt: now - 9 * min }, dir);

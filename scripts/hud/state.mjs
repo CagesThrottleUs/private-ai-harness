@@ -69,9 +69,21 @@ export function writeSession(sessionId, data, dir = HUD_DIR) {
 
 export const readSession = (sessionId, dir = HUD_DIR) => (isSafeId(sessionId) ? readJson(join(dir, sessionId, "session.json")) : null);
 
+// Every session of an account writes the same quota, each from its own last
+// model call, so a session can hold an older snapshot than the file. Within
+// one billing period usage only rises: keep the higher value, and accept a
+// lower one only when the period (reset date) changes.
+export function newerQuota(prev, next) {
+  if (!prev || !(typeof prev.used === "number")) return true;
+  if ((prev.resetDate ?? null) !== (next.resetDate ?? null)) return true;
+  return next.used >= prev.used;
+}
+
 export function writeQuota(host, quota, dir = HUD_DIR) {
   if (!isSafeId(host)) return;
-  try { writeJson(join(dir, `quota-${host}.json`), { ...quota, updatedAt: Date.now() }); } catch { /* best-effort */ }
+  const file = join(dir, `quota-${host}.json`);
+  if (!newerQuota(readJson(file), quota)) return;
+  try { writeJson(file, { ...quota, updatedAt: Date.now() }); } catch { /* best-effort */ }
 }
 
 export const readQuota = (host, dir = HUD_DIR) => (isSafeId(host) ? readJson(join(dir, `quota-${host}.json`)) : null);
