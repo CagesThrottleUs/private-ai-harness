@@ -240,10 +240,10 @@ agents ● reviewer [explore] 2m │ ○ planner [task] idle │ ✓ probe [expl
   per agent, so concurrent sessions and writers never collide. Sessions idle
   for 7 days are pruned.
 - **Colour:** four visibility tiers. Bold state colour for what to act on
-  (ctx %, quota %, running or failed agents); one hue per identity (lavender
-  model, sky project chip, teal branch, peach credits; effort turns peach at
-  `xhigh`); slate for context (labels, session name, quiet agents); dim and
-  faint for structure. Hues share one perceived lightness. 24-bit when
+  (ctx %, quota %, running or failed agents); one hue per identity (violet
+  model, sky project chip, mint branch, pink title, sand time, coral
+  credits; effort turns coral at `xhigh`); slate for context (labels,
+  quiet agents); dim and faint for structure. Hues share one perceived lightness. 24-bit when
   the terminal supports it, then 256 and 16 colours; force with
   `PRIVATE_AI_HARNESS_HUD_COLORS=truecolor|256|16|none`, or `NO_COLOR`.
 

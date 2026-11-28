@@ -38,8 +38,8 @@ export const visibleLength = (s) => [...s.replace(ANSI, "")].length;
 
 // Colour by role in four visibility tiers, so what needs attention reads first:
 //   1 act on it   bold, state colour       ctx %, quota %, running/failed agents
-//   2 identity    one hue per thing        project chip, model, branch, credits
-//   3 context     muted                    labels, session name, elapsed, quiet agents
+//   2 identity    one hue per thing        model, project chip, branch, title, time, credits
+//   3 context     muted                    labels, quiet agents
 //   4 structure   dim / faint              denominators, reset, separators, bar tracks
 // The hues sit around the wheel at one perceived lightness (OKLCH L≈80%, low
 // chroma), so each segment is recognisable without any of them shouting, and
@@ -48,10 +48,14 @@ export const visibleLength = (s) => [...s.replace(ANSI, "")].length;
 // Each role: [truecolor hex, 16-colour SGR fallback].
 export const THEME = Object.freeze({
   text: ["#cdd4de", "37"], // values: soft cool off-white
-  model: ["#c3a6e6", "35"], // lavender
-  project: ["#a9cdf2", "1;34"], // sky, drawn as a chip on `projectBg`
-  branch: ["#8fd0d6", "36"], // teal
-  credits: ["#f2a98a", "33"], // peach: money
+  // Identities sit roughly 45° apart on the hue wheel, clear of the state
+  // hues (green, amber, rose), so no two segments read alike.
+  model: ["#c3a6e6", "35"], // violet
+  project: ["#a9cdf2", "1;34"], // sky, drawn as a chip on PROJECT_BG
+  branch: ["#86dcbf", "36"], // mint
+  title: ["#e9b3cf", "95"], // pink: session name
+  time: ["#d3c49c", "93"], // sand: elapsed
+  credits: ["#f4a283", "91"], // coral: money
   ok: ["#94d3a2", "32"],
   warn: ["#e8c07a", "33"],
   danger: ["#ea7f96", "31"],
@@ -204,7 +208,7 @@ export function gitStatus(cwd) {
 
 // ── Lines ─────────────────────────────────────────────────────────────────────
 
-// Tier 2 identities lead the header; the session name and clock are context.
+// Each header segment is a tier-2 identity with its own hue.
 const EFFORT_COST = { xhigh: "credits", max: "credits", high: "model" };
 
 function headerLine(n, git, col) {
@@ -214,8 +218,8 @@ function headerLine(n, git, col) {
     n.model && `${col.model(n.model)}${effort}`,
     project && col.chip(project),
     git && `${col.dim("⎇ ")}${col.branch(git.branch)}${git.dirty ? col.warn("*") : ""}`,
-    n.sessionName && col.italic(col.muted(n.sessionName.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80))),
-    n.durationMs != null && col.dim(duration(n.durationMs)),
+    n.sessionName && col.italic(col.title(n.sessionName.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80))),
+    n.durationMs != null && col.time(duration(n.durationMs)),
   ];
 }
 
