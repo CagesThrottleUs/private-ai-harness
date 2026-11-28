@@ -217,11 +217,17 @@ One status line for Copilot CLI and Claude Code, rendered by
 ```
 opus-5.5 high │ PersonalCode/private-ai-harness │ ⎇ main* │ Create Custom HUD │ 36m
 ctx ━━━─────── 33% 329.5k/1.0M │ quota ━━━━━━──── 64% 12800/20000 · 3d │ credits 1325.03
-agents ● reviewer [explore] 2m │ ○ planner [task] idle │ ✓ probe [explore] 41s
+agents ● 1 running · ○ 1 idle · ✓ 1 done
+  ├ ● reviewer [explore] ⌂ repo-feat-x 2m
+  ├ ○ planner  [task] idle
+  └ ✓ probe    [explore] 41s
 ```
 
-- **Agents line:** every sub-agent of this session, background ones included:
-  running ●, idle ○ (waiting for a follow-up), done ✓, failed ✗, cancelled ⊘.
+- **Agents:** a summary row of counts by state, then one row per sub-agent
+  of this session, background ones included: running ●, idle ○ (waiting
+  for a follow-up), done ✓, failed ✗, cancelled ⊘. Names are padded so the
+  columns line up; at most 8 rows (`PRIVATE_AI_HARNESS_HUD_MAX_AGENTS`), then
+  `+N more`.
   Each agent keeps one colour for its life, assigned in launch order, so
   agents started together never share one; a stopped agent fades to a
   darker shade of its colour.

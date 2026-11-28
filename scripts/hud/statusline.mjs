@@ -16,6 +16,7 @@
 // Config:   PRIVATE_AI_HARNESS_HUD=off prints nothing.
 //           PRIVATE_AI_HARNESS_HUD_COLUMNS forces the width.
 //           PRIVATE_AI_HARNESS_HUD_RECENT_SECONDS keeps finished agents visible (default 120).
+//           PRIVATE_AI_HARNESS_HUD_MAX_AGENTS caps the agent rows (default 8).
 //           PRIVATE_AI_HARNESS_HUD_COLORS=truecolor|256|16|none forces the colour depth
 //           (default: from COLORTERM, TERM_PROGRAM and TERM). NO_COLOR disables colour.
 // Preview:  node statusline.mjs --preview   (every state, this terminal's colours)
@@ -329,36 +330,42 @@ export function agentHues(allAgents) {
   return new Map(order.map((a, i) => [a.id, AGENT_HUES[i % AGENT_HUES.length]]));
 }
 
-function agentText(a, now, col, cwd, ic, hue) {
-  const named = (faded) => (s) => col.hue(hue ?? AGENT_HUES[0], faded)(s);
+const STATE_ROLE = { running: "warn", idle: "idle", done: "ok", failed: "danger", cancelled: "dim" };
+
+// One agent per row: state icon, name (in its own colour, padded so the
+// columns line up), type, worktree, then time or state.
+function agentText(a, now, col, cwd, ic, hue, nameWidth) {
+  const faded = a.status !== "running" && a.status !== "failed";
   const name = `${a.name ?? "agent"}${a.parentId ? " ↳" : ""}`;
+  const padded = name + " ".repeat(Math.max(0, nameWidth - [...name].length));
+  const label = faded ? col.hue(hue ?? AGENT_HUES[0], true)(padded) : col.bold(col.hue(hue ?? AGENT_HUES[0])(padded));
   const type = `${a.type && a.type !== a.name ? ` ${col.dim(`[${a.type}]`)}` : ""}${isElsewhere(a.workdir, cwd) ? worktreeTag(a.workdir, col, ic) : ""}`;
   const took = duration((a.endedAt ?? now) - (a.startedAt ?? now));
-  switch (a.status) {
-    case "running": return `${col.warn(ic.running)} ${col.bold(named(false)(name))}${type} ${col.muted(took)}`;
-    case "idle": return `${col.idle(ic.idle)} ${named(true)(name)}${type} ${col.dim("idle")}`;
-    case "failed": return `${col.danger(ic.failed)} ${col.bold(named(false)(name))}${type} ${col.bold(col.danger("failed"))}`;
-    case "cancelled": return `${col.dim(ic.cancelled)} ${named(true)(name)}${type} ${col.dim("cancelled")}`;
-    default: return `${col.ok(ic.done)} ${named(true)(name)}${type} ${col.dim(took)}`;
-  }
+  const tail = { running: col.muted(took), idle: col.dim("idle"), failed: col.bold(col.danger("failed")), cancelled: col.dim("cancelled") }[a.status] ?? col.dim(took);
+  return `${col[STATE_ROLE[a.status] ?? "ok"](ic[a.status] ?? ic.done)} ${label}${type} ${tail}`;
 }
 
-function agentsLine(agents, hues, now, width, col, cwd, ic) {
-  if (!agents.length) return null;
-  const head = col.muted(withIcon(ic.agents, "agents"));
-  const items = agents.map((a) => agentText(a, now, col, cwd, ic, hues.get(a.id)));
-  const s = sep(col);
-  if (!width) return `${head} ${items.join(s)}`;
-  // Drop agents from the end and say how many were hidden.
-  for (let shown = items.length; shown >= 1; shown -= 1) {
-    const more = items.length - shown ? col.muted(` +${items.length - shown}`) : "";
-    const line = `${head} ${items.slice(0, shown).join(s)}${more}`;
-    if (visibleLength(line) <= width || shown === 1) return truncate(line, width);
-  }
-  return null;
+// A summary row (counts by state), then one row per agent under a tree
+// connector, at most `maxRows` of them.
+function agentsLines(agents, hues, now, width, col, cwd, ic, maxRows) {
+  if (!agents.length) return [];
+  const counts = {};
+  for (const a of agents) counts[a.status] = (counts[a.status] ?? 0) + 1;
+  const summary = ["running", "idle", "failed", "cancelled", "done"].filter((st) => counts[st])
+    .map((st) => `${col[STATE_ROLE[st]](ic[st])} ${col.muted(`${counts[st]} ${st}`)}`).join(col.faint(" · "));
+  const shown = agents.slice(0, maxRows);
+  const nameWidth = Math.min(28, Math.max(...shown.map((a) => [...(a.name ?? "agent")].length + (a.parentId ? 2 : 0))));
+  const hidden = agents.length - shown.length;
+  const rows = shown.map((a, i) => {
+    const last = i === shown.length - 1 && !hidden;
+    return `  ${col.faint(last ? "└" : "├")} ${agentText(a, now, col, cwd, ic, hues.get(a.id), nameWidth)}`;
+  });
+  if (hidden) rows.push(`  ${col.faint("└")} ${col.muted(`+${hidden} more`)}`);
+  const lines = [`${col.muted(withIcon(ic.agents, "agents"))} ${summary}`, ...rows];
+  return width ? lines.map((l) => truncate(l, width)) : lines;
 }
 
-export function render(input, { now = Date.now(), width, depth = "none", icons = ICONS.unicode, dir = HUD_DIR, recentMs = 120_000, git } = {}) {
+export function render(input, { now = Date.now(), width, depth = "none", icons = ICONS.unicode, dir = HUD_DIR, recentMs = 120_000, maxAgents = 8, git } = {}) {
   const col = palette(depth);
   const n = normalize(input);
   const session = readSession(n.sessionId, dir);
@@ -373,7 +380,7 @@ export function render(input, { now = Date.now(), width, depth = "none", icons =
   return [
     fit(headerLine(n, git, col, icons), width, col),
     fit(usageLine(n, quota, now, col, icons), width, col),
-    agentsLine(agents, agentHues(all), now, width, col, n.cwd, icons),
+    ...agentsLines(agents, agentHues(all), now, width, col, n.cwd, icons, maxAgents),
   ].filter(Boolean).join("\n");
 }
 
@@ -409,9 +416,11 @@ async function main() {
   let input = {};
   try { input = JSON.parse(await readStdin()); } catch { /* render what we can */ }
   const recent = Number(process.env.PRIVATE_AI_HARNESS_HUD_RECENT_SECONDS);
+  const maxAgents = Number(process.env.PRIVATE_AI_HARNESS_HUD_MAX_AGENTS);
   const width = detectWidth();
   process.stdout.write(render(input, {
     width: width ? width - 2 : undefined, depth: colorDepth(), icons: iconSet(), recentMs: recent >= 0 ? recent * 1000 : undefined,
+    maxAgents: maxAgents >= 1 ? maxAgents : undefined,
   }) + "\n");
 }
 
@@ -514,7 +523,7 @@ function selftest() {
     updateAgent("s1", "t1", { workdir: wt }, dir);
     const wtOut = render(copilot, { now, dir, git: { branch: "feat/task", dirty: false } }).split("\n");
     check("worktree: branch and folder of the tree the agent works in",
-      wtOut[0].includes("⎇ feat/task ⌂ repo-task-wt") && wtOut[2].includes("● reviewer [explore] ⌂ repo-task-wt 2m"));
+      wtOut[0].includes("⎇ feat/task ⌂ repo-task-wt") && wtOut[3].includes("● reviewer [explore] ⌂ repo-task-wt 2m"));
     writeSession("s1", { workdir: copilot.cwd }, dir);
     updateAgent("s1", "t1", { workdir: null }, dir);
     check("worktree: no tag when the agent works in the shell's own checkout",
@@ -524,11 +533,19 @@ function selftest() {
     check("render: usage line without token counters",
       out[1] === "ctx ━───────── 14% 137.4k/1.0M │ quota ━━━━━━──── 59% 11720/20000 · 3d │ credits 143.64");
     check("render: running first, then idle, then recent finished newest first; old and long-idle ones hidden",
-      out[2] === "agents ● reviewer [explore] 2m │ ○ planner [task] idle │ ⊘ stopped [task] cancelled │ ✓ probe [explore] 2m");
+      out.slice(2).join("\n") === [
+        "agents ● 1 running · ○ 1 idle · ⊘ 1 cancelled · ✓ 1 done",
+        "  ├ ● reviewer [explore] 2m",
+        "  ├ ○ planner  [task] idle",
+        "  ├ ⊘ stopped  [task] cancelled",
+        "  └ ✓ probe    [explore] 2m",
+      ].join("\n"));
     check("render: other sessions' agents never shown", !out.join("\n").includes("other-session"));
     const narrow = render(copilot, { now, dir, width: 50, git: null }).split("\n");
     check("render: every line fits the width", narrow.every((l) => visibleLength(l) <= 50));
-    check("render: hidden agents are counted", /\+\d$/.test(narrow[2]));
+    const capped = render(copilot, { now, dir, git: null, maxAgents: 2 }).split("\n");
+    check("render: agent rows are capped and the rest counted",
+      capped.length === 2 + 1 + 3 && capped[5] === "  └ +2 more" && capped[4].startsWith("  ├ "));
     check("render: no agents means no agents line",
       render({ ...copilot, session_id: "s9" }, { now, dir, git: null }).split("\n").length === 2);
     check("render: claude session never shows copilot quota",
@@ -542,7 +559,7 @@ function selftest() {
     const nerd = render(copilot, { now, dir, icons: ICONS.nerd, git: { branch: "main", dirty: false } }).split("\n");
     check("icons: nerd set puts an icon on each segment, unicode set needs no special font",
       nerd[0].startsWith("\uec10 opus-5.5") && nerd[0].includes("\uec6f main") && nerd[1].startsWith("\uebd2 ctx") &&
-      nerd[2].startsWith("\uec20 agents \ueb19 reviewer") &&
+      nerd[2].startsWith("\uec20 agents \ueb19 1 running") && nerd[3].startsWith("  ├ \ueb19 reviewer") &&
       Object.values(ICONS.unicode).every((g) => g === "" || [...g].every((c) => c.codePointAt(0) < 0xe000 || c.codePointAt(0) > 0xf8ff)));
     check("icons: --icons flag beats env; Ghostty gets nerd by default",
       iconSet(["node", "x", "--icons", "nerd"], {}) === ICONS.nerd && iconSet(["--icons=unicode"], { PRIVATE_AI_HARNESS_HUD_ICONS: "nerd" }) === ICONS.unicode &&
@@ -556,7 +573,7 @@ function selftest() {
     const reviewerHex = allHues.get("t1")[0];
     const plannerHex = allHues.get("t2")[0];
     check("agents: a running name is full colour, a stopped one the same hue faded",
-      lines[2].includes(sgr(reviewerHex)) && lines[2].includes(sgr(mix(plannerHex, "#1e1e1e", 0.45))) && !lines[2].includes(sgr(plannerHex)) &&
+      lines[3].includes(sgr(reviewerHex)) && lines[4].includes(sgr(mix(plannerHex, "#1e1e1e", 0.45))) && !lines[4].includes(sgr(plannerHex)) &&
       mix("#82b6f0", "#1e1e1e", 0.45) === "#557292" && mix("#000000", "#ffffff", 1) === "#ffffff");
     check("render: unsafe session id reads nothing", readAgents("../s1", dir).length === 0);
     check("git: outside a repo gives null", gitStatus(dir) === null);
