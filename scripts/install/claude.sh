@@ -2,13 +2,14 @@
 # Install tools required by the AI harness.
 # Run from any directory: bash scripts/install/claude.sh
 #
-# Steps 1-18 run automatically. Step 9 self-installs this repo as a Claude plugin.
+# Steps 1-19 run automatically. Step 9 self-installs this repo as a Claude plugin.
 # Step 10 installs the Codex plugin and custom-agent adapters when Codex exists.
 # Steps 11-14 inject the global Claude Code guidance blocks (step 11 also
 # installs the caveman output style and sets it as the default).
 # Step 15 installs the commit-msg git hook in the current project.
 # Step 17 installs cost-visibility plugins (context-guard, claude-context-optimizer).
 # Step 18 installs the ponytail (YAGNI/lazy-dev) plugin.
+# Step 19 points the status line at the harness HUD (scripts/hud/statusline.mjs).
 
 set -euo pipefail
 
@@ -489,6 +490,26 @@ else
   claude plugin install ponytail@ponytail \
     && ok "ponytail installed" \
     || warn "ponytail install failed"
+fi
+echo ""
+
+# ── 19. HUD status line ──────────────────────────────────────────────────────
+# Same renderer as Copilot (scripts/hud/statusline.mjs); the plugin's
+# hooks/hud.json records sub-agents. It supersedes session-optimizer's
+# statusline plugin, which is removed when present.
+echo "19. HUD status line"
+if ! check_cmd node; then
+  warn "node not found — the HUD needs Node.js 18+; skipping"
+else
+  python3 "$REPO_ROOT/scripts/install/set-statusline.py" --settings "$HOME/.claude/settings.json" \
+    --command "node \"$REPO_ROOT/scripts/hud/statusline.mjs\"" --refresh 5 \
+    && ok "status line → scripts/hud/statusline.mjs" \
+    || warn "could not update statusLine in ~/.claude/settings.json"
+fi
+if check_cmd claude && claude plugin list 2>/dev/null | grep -q 'statusline@session-optimizer-marketplace'; then
+  claude plugin uninstall statusline@session-optimizer-marketplace \
+    && ok "session-optimizer statusline plugin removed" \
+    || warn "uninstall failed — run: claude plugin uninstall statusline@session-optimizer-marketplace"
 fi
 echo ""
 

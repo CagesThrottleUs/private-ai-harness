@@ -1,0 +1,452 @@
+#!/usr/bin/env node
+// private-ai-harness HUD — host-neutral status line.
+//
+// Set as the host's status-line command; the host pipes session JSON on stdin:
+//   Copilot CLI  settings.json  "statusLine": {"type": "command", "command": "node <repo>/scripts/hud/statusline.mjs"}
+//   Claude Code  settings.json  "statusLine": {"type": "command", "command": "node <repo>/scripts/hud/statusline.mjs"}
+//
+//   opus-5.5 high │ PersonalCode/WallpaperMachine │ ⎇ main* │ Session name │ 10m
+//   ctx ━───────── 14% 137.4k/1.0M │ quota ━━━━━━──── 59% 11720/20000 · 3d │ credits 143.64
+//   agents ● reviewer [explore] 2m │ ○ planner [task] idle │ ✓ probe [explore] 41s
+//
+// Lines 1–2 come from stdin (plus git). Quota and agents come from the state a
+// host feeder writes (scripts/hud/state.mjs): the Copilot extension
+// extensions/private-ai-harness-hud, or scripts/hud/claude-hook.mjs.
+//
+// Config:   PRIVATE_AI_HARNESS_HUD=off prints nothing.
+//           PRIVATE_AI_HARNESS_HUD_COLUMNS forces the width.
+//           PRIVATE_AI_HARNESS_HUD_RECENT_SECONDS keeps finished agents visible (default 120).
+//           PRIVATE_AI_HARNESS_HUD_COLORS=truecolor|256|16|none forces the colour depth
+//           (default: from COLORTERM, TERM_PROGRAM and TERM). NO_COLOR disables colour.
+// Preview:  node statusline.mjs --preview   (every state, this terminal's colours)
+// Selftest: node statusline.mjs --selftest
+import { execFileSync } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { isatty, WriteStream } from "node:tty";
+import { fileURLToPath } from "node:url";
+import { HUD_DIR, readAgents, readQuota, readSession, updateAgent, writeQuota, writeSession } from "./state.mjs";
+
+const BAR_CELLS = 10;
+const GIT_TIMEOUT_MS = 800;
+
+// ── Formatting ────────────────────────────────────────────────────────────────
+
+const ANSI = /\x1b\[[0-9;]*m/g;
+export const visibleLength = (s) => [...s.replace(ANSI, "")].length;
+
+// Colour by role, not by hue. The hues share one perceived lightness (OKLCH
+// L≈80%, low chroma) so none of them shouts on a dark terminal; text that is
+// only structure (labels, separators, denominators) steps down to muted and
+// faint, so values lead. Even values avoid the terminal's pure white: `text`
+// is a soft cool off-white (L≈84%), which keeps the whole HUD calm. The accent
+// is the lavender of Copilot's own footer.
+// Each role: [truecolor hex, 16-colour SGR fallback].
+export const THEME = Object.freeze({
+  text: ["#c9c5d9", "37"], // values, project, session name
+  accent: ["#c3a6e6", "35"], // model badge
+  branch: ["#8fd0d6", "36"], // git branch
+  ok: ["#94d3a2", "32"],
+  warn: ["#e8c07a", "33"],
+  danger: ["#ea7f96", "31"],
+  idle: ["#a5b4e8", "34"],
+  muted: ["#908ca0", "2"], // labels, units, secondary values
+  faint: ["#4f4b5c", "90"], // separators, empty bar track
+});
+
+function rgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Nearest xterm-256 cube colour.
+function to256([r, g, b]) {
+  const q = (v) => (v < 48 ? 0 : v < 115 ? 1 : Math.min(5, Math.floor((v - 35) / 40)));
+  return 16 + 36 * q(r) + 6 * q(g) + q(b);
+}
+
+export function colorDepth(env = process.env) {
+  const forced = (env.PRIVATE_AI_HARNESS_HUD_COLORS ?? "").toLowerCase();
+  if (["truecolor", "256", "16", "none"].includes(forced)) return forced;
+  if ("NO_COLOR" in env) return "none";
+  if (/truecolor|24bit/i.test(env.COLORTERM ?? "")) return "truecolor";
+  if (/^(ghostty|iTerm\.app|WezTerm|vscode|Apple_Terminal)$/.test(env.TERM_PROGRAM ?? "")) {
+    return env.TERM_PROGRAM === "Apple_Terminal" ? "256" : "truecolor";
+  }
+  return /256/.test(env.TERM ?? "") ? "256" : "16";
+}
+
+export function palette(depth) {
+  const wrap = (sgr) => (s) => (depth === "none" || !s ? s : `\x1b[${sgr}m${s}\x1b[0m`);
+  const col = { bold: wrap("1"), italic: wrap("3"), plain: (s) => s };
+  for (const [role, [hex, sgr16]] of Object.entries(THEME)) {
+    col[role] = wrap(depth === "truecolor" ? `38;2;${rgb(hex).join(";")}`
+      : depth === "256" ? `38;5;${to256(rgb(hex))}` : sgr16);
+  }
+  return col;
+}
+
+const sep = (col) => col.faint(" │ ");
+const tone = (pct, col) => (pct >= 80 ? col.danger : pct >= 50 ? col.warn : col.ok);
+
+export function compact(n) {
+  if (!(n >= 0)) return "?";
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  return String(Math.round(n));
+}
+
+export function duration(ms) {
+  if (!(ms >= 0)) return "";
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return `${h}h${String(m % 60).padStart(2, "0")}m`;
+}
+
+// A thin line instead of solid blocks: the fill carries the state colour, the
+// track stays faint, so a half-full bar no longer outweighs the numbers.
+function bar(pct, col) {
+  const p = Math.max(0, Math.min(100, pct));
+  const filled = Math.round((p / 100) * BAR_CELLS);
+  return tone(p, col)("━".repeat(filled)) + col.faint("─".repeat(BAR_CELLS - filled));
+}
+
+// Cuts to `max` visible columns, keeping escape sequences intact.
+export function truncate(s, max) {
+  if (!(max > 0) || visibleLength(s) <= max) return s;
+  let out = "";
+  let seen = 0;
+  for (const part of s.split(/(\x1b\[[0-9;]*m)/)) {
+    if (ANSI.test(part)) { ANSI.lastIndex = 0; out += part; continue; }
+    for (const ch of part) {
+      if (seen >= max - 1) return `${out}…\x1b[0m`;
+      out += ch;
+      seen += 1;
+    }
+  }
+  return out;
+}
+
+// Joins segments, dropping trailing ones that don't fit before cutting the last.
+function fit(segments, width, col) {
+  const parts = segments.filter(Boolean);
+  const s = sep(col);
+  if (!width) return parts.join(s);
+  while (parts.length > 1 && visibleLength(parts.join(s)) > width) parts.pop();
+  return truncate(parts.join(s), width);
+}
+
+// ── Input ─────────────────────────────────────────────────────────────────────
+
+// Maps a host's statusline JSON onto one shape. Claude Code tags its payload
+// with hook_event_name "Status"; everything else is read as Copilot.
+export function normalize(input) {
+  const s = input ?? {};
+  const host = s.hook_event_name === "Status" ? "claude" : "copilot";
+  const m = s.model ?? {};
+  const effort = m.reasoning_effort ?? m.reasoningEffort ?? m.effort ?? s.effort?.level ?? s.reasoning_effort ?? s.reasoningEffort ?? null;
+  const cw = s.context_window ?? {};
+  const cu = cw.current_usage;
+  const used = cw.current_context_tokens ??
+    (cu ? (cu.input_tokens ?? 0) + (cu.cache_creation_input_tokens ?? 0) + (cu.cache_read_input_tokens ?? 0) : null);
+  const limit = cw.displayed_context_limit ?? cw.context_window_size ?? null;
+  const pct = cw.current_context_used_percentage ?? cw.used_percentage ?? (used != null && limit ? (used / limit) * 100 : null);
+  const usd = s.cost?.total_cost_usd;
+  return {
+    host,
+    sessionId: s.session_id ?? null,
+    cwd: s.workspace?.current_dir ?? s.cwd ?? process.cwd(),
+    model: (m.id ?? m.display_name ?? "").replace(/^claude-/, "") || null,
+    effort,
+    sessionName: s.session_name ?? null,
+    durationMs: s.cost?.total_duration_ms ?? null,
+    ctx: limit ? { used, limit, pct } : null,
+    credits: s.ai_used?.formatted ?? (typeof usd === "number" ? `$${usd.toFixed(2)}` : null),
+    // Claude subscription windows; resets_at is epoch seconds.
+    limits: [["5h", s.rate_limits?.five_hour], ["7d", s.rate_limits?.seven_day]]
+      .filter(([, l]) => typeof l?.used_percentage === "number")
+      .map(([label, l]) => ({ label, pct: l.used_percentage, resetsAt: l.resets_at ? l.resets_at * 1000 : null })),
+  };
+}
+
+export function gitStatus(cwd) {
+  try {
+    const out = execFileSync("git", ["-C", cwd, "status", "--porcelain=v2", "--branch", "--untracked-files=no"],
+      { encoding: "utf8", timeout: GIT_TIMEOUT_MS, stdio: ["ignore", "pipe", "ignore"] });
+    let branch = null;
+    let oid = null;
+    let dirty = false;
+    for (const line of out.split("\n")) {
+      if (line.startsWith("# branch.head ")) branch = line.slice(14);
+      else if (line.startsWith("# branch.oid ")) oid = line.slice(13);
+      else if (line && !line.startsWith("#")) dirty = true;
+    }
+    if (branch === "(detached)") branch = oid ? oid.slice(0, 7) : "detached";
+    return branch ? { branch, dirty } : null;
+  } catch { return null; }
+}
+
+// ── Lines ─────────────────────────────────────────────────────────────────────
+
+// Hierarchy: the project is the anchor (bold), the model and branch get the
+// two accent hues, the session name is plain text, the clock is muted.
+function headerLine(n, git, col) {
+  const project = n.cwd ? join(basename(dirname(n.cwd)), basename(n.cwd)) : null;
+  return [
+    n.model && `${col.accent(n.model)}${n.effort ? col.muted(` ${n.effort}`) : ""}`,
+    project && col.bold(col.text(project)),
+    git && `${col.muted("⎇ ")}${col.branch(git.branch)}${git.dirty ? col.warn("*") : ""}`,
+    n.sessionName && col.italic(col.text(n.sessionName.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80))),
+    n.durationMs != null && col.muted(duration(n.durationMs)),
+  ];
+}
+
+export function daysUntil(iso, now) {
+  const t = Date.parse(iso ?? "");
+  return Number.isFinite(t) ? Math.max(0, Math.ceil((t - now) / 86_400_000)) : null;
+}
+
+// label  bar  pct  used/limit · reset — the percentage takes the bar's colour,
+// so the eye reads state first and detail second.
+function meter(label, pct, detail, col) {
+  return `${col.muted(label)} ${bar(pct, col)} ${tone(pct, col)(`${Math.round(pct)}%`)}${detail ? ` ${detail}` : ""}`;
+}
+
+function usageLine(n, quota, now, col) {
+  const segs = [];
+  if (n.ctx) {
+    segs.push(meter("ctx", n.ctx.pct ?? 0, `${col.text(compact(n.ctx.used))}${col.muted(`/${compact(n.ctx.limit)}`)}`, col));
+  }
+  if (quota?.entitlement > 0) {
+    const days = daysUntil(quota.resetDate, now);
+    segs.push(meter("quota", (quota.used / quota.entitlement) * 100,
+      `${col.text(String(quota.used))}${col.muted(`/${quota.entitlement}`)}${days != null ? col.muted(` · ${days}d`) : ""}`, col));
+  }
+  for (const l of n.limits) {
+    segs.push(meter(l.label, l.pct, l.resetsAt ? col.muted(`· ${duration(Math.max(0, l.resetsAt - now))}`) : "", col));
+  }
+  if (n.credits != null) segs.push(`${col.muted("credits")} ${col.text(n.credits)}`);
+  return segs;
+}
+
+const ORDER = { running: 0, idle: 1, failed: 2, cancelled: 2, done: 2 };
+
+// Running agents, then idle and finished ones within `recentMs` of stopping
+// (an idle agent with no known stop time stays), newest first.
+export function visibleAgents(agents, now, recentMs) {
+  return agents
+    .filter((a) => a.status === "running" || (a.endedAt ? now - a.endedAt <= recentMs : a.status === "idle"))
+    .sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) ||
+      (a.status === "running" ? (a.startedAt ?? 0) - (b.startedAt ?? 0) : (b.endedAt ?? 0) - (a.endedAt ?? 0)));
+}
+
+// Only a running agent's name is full-strength text; the glyph carries the
+// state colour, and everything about a stopped agent recedes. Glyph shapes
+// differ per state, so the line still reads without colour.
+function agentText(a, now, col) {
+  const name = `${a.name ?? "agent"}${a.parentId ? " ↳" : ""}`;
+  const type = a.type && a.type !== a.name ? ` ${col.muted(`[${a.type}]`)}` : "";
+  const took = duration((a.endedAt ?? now) - (a.startedAt ?? now));
+  switch (a.status) {
+    case "running": return `${col.warn("●")} ${col.text(name)}${type} ${col.muted(took)}`;
+    case "idle": return `${col.idle("○")} ${col.muted(name)}${type} ${col.faint("idle")}`;
+    case "failed": return `${col.danger("✗")} ${col.text(name)}${type} ${col.danger("failed")}`;
+    case "cancelled": return `${col.faint("⊘")} ${col.muted(name)}${type} ${col.faint("cancelled")}`;
+    default: return `${col.ok("✓")} ${col.muted(name)}${type} ${col.faint(took)}`;
+  }
+}
+
+function agentsLine(agents, now, width, col) {
+  if (!agents.length) return null;
+  const head = col.muted("agents");
+  const items = agents.map((a) => agentText(a, now, col));
+  const s = sep(col);
+  if (!width) return `${head} ${items.join(s)}`;
+  // Drop agents from the end and say how many were hidden.
+  for (let shown = items.length; shown >= 1; shown -= 1) {
+    const more = items.length - shown ? col.muted(` +${items.length - shown}`) : "";
+    const line = `${head} ${items.slice(0, shown).join(s)}${more}`;
+    if (visibleLength(line) <= width || shown === 1) return truncate(line, width);
+  }
+  return null;
+}
+
+export function render(input, { now = Date.now(), width, depth = "none", dir = HUD_DIR, recentMs = 120_000, git } = {}) {
+  const col = palette(depth);
+  const n = normalize(input);
+  n.effort ??= readSession(n.sessionId, dir)?.effort ?? null;
+  const quota = readQuota(n.host, dir);
+  const agents = visibleAgents(readAgents(n.sessionId, dir), now, recentMs);
+  return [
+    fit(headerLine(n, git === undefined ? gitStatus(n.cwd) : git, col), width, col),
+    fit(usageLine(n, quota, now, col), width, col),
+    agentsLine(agents, now, width, col),
+  ].filter(Boolean).join("\n");
+}
+
+// ── Entry ─────────────────────────────────────────────────────────────────────
+
+function detectWidth() {
+  const forced = Number(process.env.PRIVATE_AI_HARNESS_HUD_COLUMNS);
+  if (forced > 0) return forced;
+  if (process.stdout.columns) return process.stdout.columns;
+  const env = Number(process.env.COLUMNS);
+  if (env > 0) return env;
+  // The host pipes stdout, so ask the controlling terminal.
+  let fd;
+  try {
+    fd = openSync("/dev/tty", "r+");
+    if (!isatty(fd)) return undefined;
+    const cols = new WriteStream(fd).columns;
+    return cols > 0 ? cols : undefined;
+  } catch { return undefined; } finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* already closed */ }
+  }
+}
+
+async function readStdin() {
+  if (process.stdin.isTTY) return "";
+  let data = "";
+  for await (const chunk of process.stdin) data += chunk;
+  return data;
+}
+
+async function main() {
+  if (/^(0|off|false|no)$/i.test(process.env.PRIVATE_AI_HARNESS_HUD ?? "")) return;
+  let input = {};
+  try { input = JSON.parse(await readStdin()); } catch { /* render what we can */ }
+  const recent = Number(process.env.PRIVATE_AI_HARNESS_HUD_RECENT_SECONDS);
+  const width = detectWidth();
+  process.stdout.write(render(input, {
+    width: width ? width - 2 : undefined, depth: colorDepth(), recentMs: recent >= 0 ? recent * 1000 : undefined,
+  }) + "\n");
+}
+
+// ── Preview ───────────────────────────────────────────────────────────────────
+
+// Every segment and agent state, in this terminal's colour depth.
+function preview() {
+  process.stdout.on("error", () => {}); // e.g. piped into head
+  const dir = mkdtempSync(join(tmpdir(), "hud-preview-"));
+  try {
+    const now = Date.now();
+    const min = 60_000;
+    writeQuota("copilot", { used: 12_480, entitlement: 20_000, resetDate: new Date(now + 3 * 86_400_000).toISOString() }, dir);
+    const agents = [
+      ["reviewer", "explore", "running", 2 * min, null],
+      ["planner", "general-purpose", "idle", 9 * min, min],
+      ["probe", "explore", "done", 3 * min, 40_000],
+      ["migrator", "task", "failed", 4 * min, 20_000],
+      ["linter", "task", "cancelled", 5 * min, 10_000],
+    ];
+    for (const [name, type, status, ago, ended] of agents) {
+      updateAgent("preview", name, { name, type, status, startedAt: now - ago, endedAt: ended ? now - ended : null }, dir);
+    }
+    for (const pct of [27, 63, 91]) {
+      process.stdout.write(render({
+        session_id: "preview", cwd: process.cwd(), session_name: "Create Custom HUD for Copilot",
+        model: { id: "claude-opus-5.5", reasoning_effort: "high" }, cost: { total_duration_ms: 31 * min }, ai_used: { formatted: "1085.22" },
+        context_window: { current_context_tokens: pct * 10_000, displayed_context_limit: 1_000_000, current_context_used_percentage: pct },
+      }, { now, dir, depth: colorDepth(), width: detectWidth() }) + "\n\n");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── Selftest ──────────────────────────────────────────────────────────────────
+
+function selftest() {
+  const failures = [];
+  let total = 0;
+  const check = (name, cond) => { total += 1; if (!cond) failures.push(name); };
+  const dir = mkdtempSync(join(tmpdir(), "hud-selftest-"));
+  try {
+    const now = Date.parse("2026-11-28T00:00:00Z");
+    // Field names from a real Copilot CLI 1.0.117 statusline payload.
+    const copilot = {
+      session_id: "s1", cwd: "/Users/x/PersonalCode/WallpaperMachine", session_name: "Sync repo",
+      model: { id: "claude-opus-5.5", display_name: "Claude Opus 5.5", reasoning_effort: "high" },
+      cost: { total_duration_ms: 600_000 }, ai_used: { formatted: "143.64" },
+      context_window: { current_context_tokens: 137_400, displayed_context_limit: 1_000_000, current_context_used_percentage: 13.74 },
+    };
+    const n = normalize(copilot);
+    check("normalize: copilot fields", n.host === "copilot" && n.model === "opus-5.5" && n.effort === "high" &&
+      n.ctx.used === 137_400 && n.ctx.limit === 1_000_000 && n.credits === "143.64" && n.durationMs === 600_000);
+    const claude = normalize({ hook_event_name: "Status", session_id: "c1", workspace: { current_dir: "/a/b" },
+      model: { id: "claude-sonnet-5", display_name: "Sonnet 5" }, effort: { level: "xhigh" }, cost: { total_cost_usd: 1.234, total_duration_ms: 5000 },
+      rate_limits: { five_hour: { used_percentage: 40, resets_at: now / 1000 + 7200 } },
+      context_window: { context_window_size: 200_000, current_usage: { input_tokens: 10, cache_creation_input_tokens: 990, cache_read_input_tokens: 39_000 } } });
+    check("normalize: claude fields", claude.host === "claude" && claude.cwd === "/a/b" && claude.credits === "$1.23" &&
+      claude.ctx.used === 40_000 && Math.round(claude.ctx.pct) === 20 && claude.effort === "xhigh" &&
+      claude.limits.length === 1 && claude.limits[0].label === "5h");
+    const claudeUsage = usageLine(claude, null, now, palette("none"));
+    check("render: claude rate limit with time to reset", claudeUsage.includes("5h ━━━━────── 40% · 2h00m"));
+    check("normalize: empty input renders nothing broken", normalize(undefined).ctx === null && normalize({}).model === null);
+
+    check("format: compact", compact(137_400) === "137.4k" && compact(1_000_000) === "1.0M" && compact(42) === "42");
+    check("format: duration", duration(41_000) === "41s" && duration(600_000) === "10m" && duration(3_900_000) === "1h05m");
+    check("format: days until reset", daysUntil("2026-12-01T00:00:00Z", now) === 3 && daysUntil(undefined, now) === null);
+    const colored = palette("truecolor").danger("abcdef");
+    check("format: truncate keeps visible width and closes colour",
+      visibleLength(truncate(colored, 4)) === 4 && truncate(colored, 4).endsWith("\x1b[0m") && truncate("abc", 10) === "abc");
+
+    writeQuota("copilot", { id: "premium_interactions", used: 11_720, entitlement: 20_000, resetDate: "2026-12-01T00:00:00Z" }, dir);
+    const min = 60_000;
+    updateAgent("s1", "t1", { name: "reviewer", type: "explore", status: "running", startedAt: now - 2 * min }, dir);
+    updateAgent("s1", "t2", { name: "planner", type: "task", status: "idle", startedAt: now - 9 * min }, dir);
+    updateAgent("s1", "t6", { name: "long-idle", type: "task", status: "idle", startedAt: now - 60 * min, endedAt: now - 30 * min }, dir);
+    updateAgent("s1", "t3", { name: "probe", type: "explore", status: "done", startedAt: now - 3 * min, endedAt: now - min }, dir);
+    updateAgent("s1", "t4", { name: "old", type: "explore", status: "done", startedAt: now - 60 * min, endedAt: now - 30 * min }, dir);
+    updateAgent("s1", "t5", { name: "stopped", type: "task", status: "cancelled", startedAt: now - 5 * min, endedAt: now - 10_000 }, dir);
+    updateAgent("s2", "x1", { name: "other-session", status: "running", startedAt: now }, dir);
+
+    const { reasoning_effort: _, ...noEffort } = copilot.model;
+    writeSession("s1", { effort: "xhigh" }, dir);
+    check("render: effort from the feeder when stdin lacks it, stdin wins otherwise",
+      render({ ...copilot, model: noEffort }, { now, dir, git: null }).startsWith("opus-5.5 xhigh") &&
+      render(copilot, { now, dir, git: null }).startsWith("opus-5.5 high"));
+    const out = render(copilot, { now, dir, git: { branch: "main", dirty: true } }).split("\n");
+    check("render: header", out[0] === "opus-5.5 high │ PersonalCode/WallpaperMachine │ ⎇ main* │ Sync repo │ 10m");
+    check("render: usage line without token counters",
+      out[1] === "ctx ━───────── 14% 137.4k/1.0M │ quota ━━━━━━──── 59% 11720/20000 · 3d │ credits 143.64");
+    check("render: running first, then idle, then recent finished newest first; old and long-idle ones hidden",
+      out[2] === "agents ● reviewer [explore] 2m │ ○ planner [task] idle │ ⊘ stopped [task] cancelled │ ✓ probe [explore] 2m");
+    check("render: other sessions' agents never shown", !out.join("\n").includes("other-session"));
+    const narrow = render(copilot, { now, dir, width: 50, git: null }).split("\n");
+    check("render: every line fits the width", narrow.every((l) => visibleLength(l) <= 50));
+    check("render: hidden agents are counted", /\+\d$/.test(narrow[2]));
+    check("render: no agents means no agents line",
+      render({ ...copilot, session_id: "s9" }, { now, dir, git: null }).split("\n").length === 2);
+    check("render: claude session never shows copilot quota",
+      !render({ hook_event_name: "Status", session_id: "c1" }, { now, dir, git: null }).includes("quota"));
+    const colorful = render(copilot, { now, dir, width: 50, depth: "truecolor", git: { branch: "main", dirty: true } }).split("\n");
+    check("render: coloured lines fit the same width", colorful.every((l) => visibleLength(l) <= 50) && colorful[0].includes("\x1b[38;2;195;166;230m"));
+    check("colour: depth from env", colorDepth({ COLORTERM: "truecolor" }) === "truecolor" && colorDepth({ TERM: "xterm-256color" }) === "256" &&
+      colorDepth({ TERM: "xterm" }) === "16" && colorDepth({ NO_COLOR: "", COLORTERM: "truecolor" }) === "none" &&
+      colorDepth({ PRIVATE_AI_HARNESS_HUD_COLORS: "256", COLORTERM: "truecolor" }) === "256");
+    check("colour: 256 fallback maps into the cube", palette("256").accent("x") === "\x1b[38;5;182mx\x1b[0m" && palette("none").accent("x") === "x");
+    check("render: unsafe session id reads nothing", readAgents("../s1", dir).length === 0);
+    check("git: outside a repo gives null", gitStatus(dir) === null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  if (failures.length) {
+    console.error(`statusline selftest: ${failures.length}/${total} failed\n- ${failures.join("\n- ")}`);
+    return 1;
+  }
+  console.log(`statusline selftest: ${total}/${total} passed`);
+  return 0;
+}
+
+const isEntry = (() => {
+  try { return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; }
+})();
+
+if (isEntry && process.argv.includes("--selftest")) process.exit(selftest());
+else if (isEntry && process.argv.includes("--preview")) preview();
+else if (isEntry) await main().catch(() => process.exit(0));

@@ -238,21 +238,42 @@ copilot plugin install ponytail@ponytail \
   || warn "ponytail install failed"
 echo ""
 
-# ── 7. Copilot HUD (status-line plugin) ────────────────────────────────────────
-echo "7. Copilot HUD (status-line plugin)"
+# ── 7. HUD status line ─────────────────────────────────────────────────────────
+# scripts/hud/statusline.mjs renders it; extensions/private-ai-harness-hud (loaded
+# live with the plugin) records sub-agents and quota. It replaces copilot-hud,
+# whose upstream left its agent-status, cross-session and SDK-rename bugs
+# unfixed (griches/copilot-hud#16, #17, #18), so that plugin is removed here.
+echo "7. HUD status line"
 if ! check_cmd node; then
-  warn "node not found — HUD renderer requires Node.js 18+"
+  warn "node not found — the HUD needs Node.js 18+; skipping"
+else
+  python3 "$REPO_ROOT/scripts/install/set-statusline.py" --settings "$SETTINGS_FILE" \
+    --command "node \"$REPO_ROOT/scripts/hud/statusline.mjs\"" --refresh 5 \
+    && ok "status line → scripts/hud/statusline.mjs" \
+    || warn "could not update statusLine in $SETTINGS_FILE"
 fi
-if ! check_cmd jq; then
-  warn "jq not found — HUD tool and agent activity tracking requires jq"
+# A running session keeps copilot-hud's hooks loaded and rejects every tool
+# call once their scripts are deleted. So while any Copilot CLI process runs,
+# only disable the plugin (files stay, new sessions skip it); a re-run with no
+# session open removes it.
+if copilot plugin list 2>/dev/null | grep -q 'copilot-hud@copilot-hud'; then
+  if pgrep -x copilot &>/dev/null; then
+    copilot plugin disable copilot-hud@copilot-hud &>/dev/null \
+      && ok "copilot-hud disabled for new sessions" \
+      || warn "copilot-hud disable failed — run: copilot plugin disable copilot-hud@copilot-hud"
+    warn "Copilot CLI is running, so copilot-hud was disabled, not removed."
+    warn "Restart open Copilot sessions, then re-run this installer to remove it."
+  else
+    copilot plugin uninstall copilot-hud@copilot-hud \
+      && ok "copilot-hud plugin removed" \
+      || warn "copilot-hud uninstall failed — run: copilot plugin uninstall copilot-hud@copilot-hud"
+    copilot plugin marketplace remove copilot-hud &>/dev/null && ok "copilot-hud marketplace removed" || true
+  fi
 fi
-copilot plugin marketplace add griches/copilot-hud \
-  && ok "copilot-hud marketplace registered" \
-  || warn "copilot-hud marketplace add failed — may already be registered"
-copilot plugin install copilot-hud@copilot-hud \
-  && ok "copilot-hud installed" \
-  || warn "copilot-hud install failed"
-echo "Run /copilot-hud:setup once in Copilot to enable the status line."
+# Files /copilot-hud:setup left behind. Its user extension is not a hook, so a
+# running session survives its removal.
+rm -rf "$COPILOT_HOME/extensions/copilot-hud" "$COPILOT_HOME/hud-state"
+rm -f "$COPILOT_HOME/copilot-hud.sh" "$COPILOT_HOME/hud-state.json" "$COPILOT_HOME/hud-quota.json" "$COPILOT_HOME/hud-probe.jsonl"
 echo ""
 
 # ── 8. Audio feedback (hooks) ─────────────────────────────────────────────────
@@ -377,8 +398,8 @@ echo "                      plugins, Understand-Anything, context-guard,"
 echo "                      claude-context-optimizer — Claude's plugin-marketplace"
 echo "                      system has no Copilot counterpart (installed-plugins/"
 echo "                      exists in ~/.copilot/ but is unused on this machine)"
-echo "  Claude statusline — Claude's plugin is not portable; Copilot HUD provides"
-echo "                      a Copilot CLI status line after /copilot-hud:setup"
+echo "  Claude statusline — not needed: the harness HUD (step 7) renders the same"
+echo "                      scripts/hud/statusline.mjs for Copilot and Claude Code"
 echo "═══════════════════════════════════════════"
 echo "Start a new Copilot CLI / Copilot Chat session to pick up the changes."
 echo "Verify: ask Copilot to list its available skills; run 'copilot mcp list'."
