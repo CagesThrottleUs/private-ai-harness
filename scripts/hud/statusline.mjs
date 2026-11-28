@@ -82,6 +82,14 @@ export function projectHue(label) {
   return PROJECT_HUES[h % PROJECT_HUES.length];
 }
 
+const FADE_TOWARD = "#1e1e1e";
+const FADE = 0.45;
+
+export function mix(hex, toward, t) {
+  const [a, b] = [rgb(hex), rgb(toward)];
+  return `#${a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join("")}`;
+}
+
 function rgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -110,7 +118,9 @@ export function palette(depth) {
   const fg = (hex, sgr16) => (depth === "truecolor" ? `38;2;${rgb(hex).join(";")}`
     : depth === "256" ? `38;5;${to256(rgb(hex))}` : sgr16);
   for (const [role, [hex, sgr16]] of Object.entries(THEME)) col[role] = wrap(fg(hex, sgr16));
-  col.hue = ([hex, sgr16]) => wrap(fg(hex, sgr16));
+  // `faded` mixes the hue toward a dark background: same identity, less weight.
+  col.hue = ([hex, sgr16], faded = false) =>
+    wrap(faded ? (depth === "16" ? `2;${sgr16}` : fg(mix(hex, FADE_TOWARD, FADE), sgr16)) : fg(hex, sgr16));
   return col;
 }
 
@@ -219,21 +229,49 @@ export function gitStatus(cwd) {
 
 // ── Lines ─────────────────────────────────────────────────────────────────────
 
-// Each header segment is a tier-2 identity with its own hue.
+// Icons. `nerd` uses Codicons (VS Code's own set) from a Nerd Font, such as
+// Symbols Nerd Font Mono as a fallback after your text font; `unicode` needs no
+// special font. Each icon takes its segment's colour.
+export const ICONS = Object.freeze({
+  nerd: {
+    model: "\uec10", project: "\uea62", branch: "\uec6f", worktree: "\uec7e", title: "\ueac7", time: "\ueb7c",
+    ctx: "\uebd2", quota: "\ueacd", credits: "\ueac9", agents: "\uec20",
+    running: "\ueb19", idle: "\uead1", done: "\uebb3", failed: "\uea87", cancelled: "\ueabd",
+  },
+  unicode: {
+    model: "", project: "", branch: "⎇", worktree: "⌂", title: "", time: "",
+    ctx: "", quota: "", credits: "", agents: "",
+    running: "●", idle: "○", done: "✓", failed: "✗", cancelled: "⊘",
+  },
+});
+
+export function iconSet(argv = process.argv, env = process.env) {
+  const flag = argv.find((a) => a.startsWith("--icons="))?.slice(8) ?? argv[argv.indexOf("--icons") + 1];
+  const pick = (flag ?? env.PRIVATE_AI_HARNESS_HUD_ICONS ?? "").toLowerCase();
+  if (ICONS[pick]) return ICONS[pick];
+  // Ghostty ships the Nerd Font symbols built in.
+  return env.TERM_PROGRAM === "ghostty" ? ICONS.nerd : ICONS.unicode;
+}
+
+// `icon text`, or just `text` when the set has no icon for it.
+const withIcon = (icon, text) => (icon ? `${icon} ${text}` : text);
+
 // The worktree folder an agent works in, when it is not the shell's checkout.
-const worktreeTag = (dir, col) => ` ${col.dim("⌂")} ${col.muted(basename(dir))}`;
+const worktreeTag = (dir, col, ic) => ` ${col.dim(ic.worktree)} ${col.muted(basename(dir))}`;
 
 const EFFORT_COST = { xhigh: "credits", max: "credits", high: "model" };
 
-function headerLine(n, git, col) {
+// Each header segment is a tier-2 identity with its own hue; its icon shares it.
+function headerLine(n, git, col, ic) {
   const project = n.cwd ? join(basename(dirname(n.cwd)), basename(n.cwd)) : null;
   const effort = n.effort ? col[EFFORT_COST[n.effort] ?? "muted"](` ${n.effort}`) : "";
+  const projectCol = col.hue(projectHue(project));
   return [
-    n.model && `${col.model(n.model)}${effort}`,
-    project && col.bold(col.hue(projectHue(project))(project)),
-    git && `${col.dim("⎇ ")}${col.branch(git.branch)}${git.dirty ? col.warn("*") : ""}${git.worktree ? worktreeTag(git.worktree, col) : ""}`,
-    n.sessionName && col.italic(col.title(n.sessionName.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80))),
-    n.durationMs != null && col.time(duration(n.durationMs)),
+    n.model && `${col.model(withIcon(ic.model, n.model))}${effort}`,
+    project && col.bold(projectCol(withIcon(ic.project, project))),
+    git && `${col.branch(withIcon(ic.branch, git.branch))}${git.dirty ? col.warn("*") : ""}${git.worktree ? worktreeTag(git.worktree, col, ic) : ""}`,
+    n.sessionName && col.italic(col.title(withIcon(ic.title, n.sessionName.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80)))),
+    n.durationMs != null && col.time(withIcon(ic.time, duration(n.durationMs))),
   ];
 }
 
@@ -244,24 +282,24 @@ export function daysUntil(iso, now) {
 
 // label  bar  pct  used/limit · reset — the percentage takes the bar's colour,
 // so the eye reads state first and detail second.
-function meter(label, pct, detail, col) {
-  return `${col.muted(label)} ${bar(pct, col)} ${col.bold(tone(pct, col)(`${Math.round(pct)}%`))}${detail ? ` ${detail}` : ""}`;
+function meter(label, pct, detail, col, icon = "") {
+  return `${col.muted(withIcon(icon, label))} ${bar(pct, col)} ${col.bold(tone(pct, col)(`${Math.round(pct)}%`))}${detail ? ` ${detail}` : ""}`;
 }
 
-function usageLine(n, quota, now, col) {
+function usageLine(n, quota, now, col, ic = ICONS.unicode) {
   const segs = [];
   if (n.ctx) {
-    segs.push(meter("ctx", n.ctx.pct ?? 0, `${col.text(compact(n.ctx.used))}${col.dim(`/${compact(n.ctx.limit)}`)}`, col));
+    segs.push(meter("ctx", n.ctx.pct ?? 0, `${col.text(compact(n.ctx.used))}${col.dim(`/${compact(n.ctx.limit)}`)}`, col, ic.ctx));
   }
   if (quota?.entitlement > 0) {
     const days = daysUntil(quota.resetDate, now);
     segs.push(meter("quota", (quota.used / quota.entitlement) * 100,
-      `${col.text(String(quota.used))}${col.dim(`/${quota.entitlement}`)}${days != null ? col.dim(` · ${days}d`) : ""}`, col));
+      `${col.text(String(quota.used))}${col.dim(`/${quota.entitlement}`)}${days != null ? col.dim(` · ${days}d`) : ""}`, col, ic.quota));
   }
   for (const l of n.limits) {
     segs.push(meter(l.label, l.pct, l.resetsAt ? col.dim(`· ${duration(Math.max(0, l.resetsAt - now))}`) : "", col));
   }
-  if (n.credits != null) segs.push(`${col.muted("credits")} ${col.credits(n.credits)}`);
+  if (n.credits != null) segs.push(`${col.muted(withIcon(ic.credits, "credits"))} ${col.credits(n.credits)}`);
   return segs;
 }
 
@@ -276,26 +314,39 @@ export function visibleAgents(agents, now, recentMs) {
       (a.status === "running" ? (a.startedAt ?? 0) - (b.startedAt ?? 0) : (b.endedAt ?? 0) - (a.endedAt ?? 0)));
 }
 
-// Only a running agent's name is full-strength text; the glyph carries the
-// state colour, and everything about a stopped agent recedes. Glyph shapes
-// differ per state, so the line still reads without colour.
-function agentText(a, now, col, cwd) {
+// Each agent's name keeps one colour for its life, assigned in launch order so
+// agents started together never share one. The state icon carries the state
+// colour; a stopped agent keeps its colour but faded toward the background.
+export const AGENT_HUES = Object.freeze([
+  ["#82b6f0", "94"], ["#c4dc8c", "92"], ["#f2b6c2", "95"], ["#86d4e4", "96"],
+  ["#ecd08a", "93"], ["#86dcbf", "36"], ["#f2bf8f", "33"], ["#d3c49c", "37"],
+]);
+
+// Launch order across all of the session's agents, including faded ones, so an
+// agent's colour does not shift when another drops off the line.
+export function agentHues(allAgents) {
+  const order = [...allAgents].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0) || String(a.id).localeCompare(String(b.id)));
+  return new Map(order.map((a, i) => [a.id, AGENT_HUES[i % AGENT_HUES.length]]));
+}
+
+function agentText(a, now, col, cwd, ic, hue) {
+  const named = (faded) => (s) => col.hue(hue ?? AGENT_HUES[0], faded)(s);
   const name = `${a.name ?? "agent"}${a.parentId ? " ↳" : ""}`;
-  const type = `${a.type && a.type !== a.name ? ` ${col.dim(`[${a.type}]`)}` : ""}${isElsewhere(a.workdir, cwd) ? worktreeTag(a.workdir, col) : ""}`;
+  const type = `${a.type && a.type !== a.name ? ` ${col.dim(`[${a.type}]`)}` : ""}${isElsewhere(a.workdir, cwd) ? worktreeTag(a.workdir, col, ic) : ""}`;
   const took = duration((a.endedAt ?? now) - (a.startedAt ?? now));
   switch (a.status) {
-    case "running": return `${col.warn("●")} ${col.bold(col.text(name))}${type} ${col.muted(took)}`;
-    case "idle": return `${col.idle("○")} ${col.muted(name)}${type} ${col.dim("idle")}`;
-    case "failed": return `${col.danger("✗")} ${col.bold(col.text(name))}${type} ${col.bold(col.danger("failed"))}`;
-    case "cancelled": return `${col.dim("⊘")} ${col.dim(name)}${type} ${col.dim("cancelled")}`;
-    default: return `${col.ok("✓")} ${col.muted(name)}${type} ${col.dim(took)}`;
+    case "running": return `${col.warn(ic.running)} ${col.bold(named(false)(name))}${type} ${col.muted(took)}`;
+    case "idle": return `${col.idle(ic.idle)} ${named(true)(name)}${type} ${col.dim("idle")}`;
+    case "failed": return `${col.danger(ic.failed)} ${col.bold(named(false)(name))}${type} ${col.bold(col.danger("failed"))}`;
+    case "cancelled": return `${col.dim(ic.cancelled)} ${named(true)(name)}${type} ${col.dim("cancelled")}`;
+    default: return `${col.ok(ic.done)} ${named(true)(name)}${type} ${col.dim(took)}`;
   }
 }
 
-function agentsLine(agents, now, width, col, cwd) {
+function agentsLine(agents, hues, now, width, col, cwd, ic) {
   if (!agents.length) return null;
-  const head = col.muted("agents");
-  const items = agents.map((a) => agentText(a, now, col, cwd));
+  const head = col.muted(withIcon(ic.agents, "agents"));
+  const items = agents.map((a) => agentText(a, now, col, cwd, ic, hues.get(a.id)));
   const s = sep(col);
   if (!width) return `${head} ${items.join(s)}`;
   // Drop agents from the end and say how many were hidden.
@@ -307,7 +358,7 @@ function agentsLine(agents, now, width, col, cwd) {
   return null;
 }
 
-export function render(input, { now = Date.now(), width, depth = "none", dir = HUD_DIR, recentMs = 120_000, git } = {}) {
+export function render(input, { now = Date.now(), width, depth = "none", icons = ICONS.unicode, dir = HUD_DIR, recentMs = 120_000, git } = {}) {
   const col = palette(depth);
   const n = normalize(input);
   const session = readSession(n.sessionId, dir);
@@ -317,11 +368,12 @@ export function render(input, { now = Date.now(), width, depth = "none", dir = H
   if (git === undefined) git = gitStatus(worktree ?? n.cwd);
   if (git && worktree) git = { ...git, worktree };
   const quota = readQuota(n.host, dir);
-  const agents = visibleAgents(readAgents(n.sessionId, dir), now, recentMs);
+  const all = readAgents(n.sessionId, dir);
+  const agents = visibleAgents(all, now, recentMs);
   return [
-    fit(headerLine(n, git, col), width, col),
-    fit(usageLine(n, quota, now, col), width, col),
-    agentsLine(agents, now, width, col, n.cwd),
+    fit(headerLine(n, git, col, icons), width, col),
+    fit(usageLine(n, quota, now, col, icons), width, col),
+    agentsLine(agents, agentHues(all), now, width, col, n.cwd, icons),
   ].filter(Boolean).join("\n");
 }
 
@@ -359,7 +411,7 @@ async function main() {
   const recent = Number(process.env.PRIVATE_AI_HARNESS_HUD_RECENT_SECONDS);
   const width = detectWidth();
   process.stdout.write(render(input, {
-    width: width ? width - 2 : undefined, depth: colorDepth(), recentMs: recent >= 0 ? recent * 1000 : undefined,
+    width: width ? width - 2 : undefined, depth: colorDepth(), icons: iconSet(), recentMs: recent >= 0 ? recent * 1000 : undefined,
   }) + "\n");
 }
 
@@ -388,7 +440,7 @@ function preview() {
         session_id: "preview", cwd: process.cwd(), session_name: "Create Custom HUD for Copilot",
         model: { id: "claude-opus-5.5", reasoning_effort: "high" }, cost: { total_duration_ms: 31 * min }, ai_used: { formatted: "1085.22" },
         context_window: { current_context_tokens: pct * 10_000, displayed_context_limit: 1_000_000, current_context_used_percentage: pct },
-      }, { now, dir, depth: colorDepth(), width: detectWidth() }) + "\n\n");
+      }, { now, dir, depth: colorDepth(), icons: iconSet(), width: detectWidth() }) + "\n\n");
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -487,6 +539,25 @@ function selftest() {
       colorDepth({ TERM: "xterm" }) === "16" && colorDepth({ NO_COLOR: "", COLORTERM: "truecolor" }) === "none" &&
       colorDepth({ PRIVATE_AI_HARNESS_HUD_COLORS: "256", COLORTERM: "truecolor" }) === "256");
     check("colour: 256 fallback maps into the cube", palette("256").model("x") === "\x1b[38;5;111mx\x1b[0m" && palette("none").model("x") === "x");
+    const nerd = render(copilot, { now, dir, icons: ICONS.nerd, git: { branch: "main", dirty: false } }).split("\n");
+    check("icons: nerd set puts an icon on each segment, unicode set needs no special font",
+      nerd[0].startsWith("\uec10 opus-5.5") && nerd[0].includes("\uec6f main") && nerd[1].startsWith("\uebd2 ctx") &&
+      nerd[2].startsWith("\uec20 agents \ueb19 reviewer") &&
+      Object.values(ICONS.unicode).every((g) => g === "" || [...g].every((c) => c.codePointAt(0) < 0xe000 || c.codePointAt(0) > 0xf8ff)));
+    check("icons: --icons flag beats env; Ghostty gets nerd by default",
+      iconSet(["node", "x", "--icons", "nerd"], {}) === ICONS.nerd && iconSet(["--icons=unicode"], { PRIVATE_AI_HARNESS_HUD_ICONS: "nerd" }) === ICONS.unicode &&
+      iconSet([], { TERM_PROGRAM: "ghostty" }) === ICONS.nerd && iconSet([], {}) === ICONS.unicode);
+    const hues = agentHues([{ id: "c", startedAt: 3 }, { id: "a", startedAt: 1 }, { id: "b", startedAt: 2 }]);
+    check("agents: launch order gives each agent its own colour",
+      hues.get("a") === AGENT_HUES[0] && hues.get("b") === AGENT_HUES[1] && hues.get("c") === AGENT_HUES[2]);
+    const lines = render(copilot, { now, dir, depth: "truecolor", git: null }).split("\n");
+    const sgr = (hex) => `38;2;${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(";")}`;
+    const allHues = agentHues(readAgents("s1", dir));
+    const reviewerHex = allHues.get("t1")[0];
+    const plannerHex = allHues.get("t2")[0];
+    check("agents: a running name is full colour, a stopped one the same hue faded",
+      lines[2].includes(sgr(reviewerHex)) && lines[2].includes(sgr(mix(plannerHex, "#1e1e1e", 0.45))) && !lines[2].includes(sgr(plannerHex)) &&
+      mix("#82b6f0", "#1e1e1e", 0.45) === "#557292" && mix("#000000", "#ffffff", 1) === "#ffffff");
     check("render: unsafe session id reads nothing", readAgents("../s1", dir).length === 0);
     check("git: outside a repo gives null", gitStatus(dir) === null);
   } finally {

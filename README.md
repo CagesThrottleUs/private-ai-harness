@@ -222,6 +222,15 @@ agents ● reviewer [explore] 2m │ ○ planner [task] idle │ ✓ probe [expl
 
 - **Agents line:** every sub-agent of this session, background ones included:
   running ●, idle ○ (waiting for a follow-up), done ✓, failed ✗, cancelled ⊘.
+  Each agent keeps one colour for its life, assigned in launch order, so
+  agents started together never share one; a stopped agent fades to a
+  darker shade of its colour.
+- **Icons:** `--icons nerd` puts a Codicon (VS Code's icon set, from a Nerd
+  Font) on every segment and agent state; `--icons unicode` (default) needs
+  no special font. The installers install the icon-only *Symbols Nerd Font*
+  and switch to `nerd` when it is present; add it after your text font, e.g.
+  VS Code `"terminal.integrated.fontFamily": "Fira Code, Symbols Nerd Font Mono"`.
+  Ghostty bundles the glyphs, so it gets `nerd` without the flag.
   Stopped agents fade after 2 minutes (`PRIVATE_AI_HARNESS_HUD_RECENT_SECONDS`).
 - **Copilot:** `extensions/private-ai-harness-hud/extension.mjs`, loaded live
   with the plugin, records agents from `subagent.*` events (a stopped agent
