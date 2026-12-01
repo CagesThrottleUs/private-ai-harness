@@ -37,14 +37,20 @@
 //           Experiment arm: PRIVATE_AI_HARNESS_KEEPALIVE_ARM or {"arm": "control"}.
 //           "challenger" (default) runs keepalives; "control" only measures: it runs
 //           the same decisions in shadow (shadow-send / shadow-stop), sends nothing,
-//           caps no waits and never compacts. The arm is fixed when a session joins.
-// Measure:  every human message that arrives between turns logs a "return" with
-//           the first reply's real cache-read/write tokens, cost, model and prices,
-//           plus the keepalives (or shadow keepalives) of the away period.
+//           caps no waits and never compacts; "random" flips a coin per session.
+//           The arm is fixed when a session joins.
+// Measure:  each away period opens with a "break" event (breakId, arm, why, coin,
+//           config version) that tags every decision until the human returns.
+//           Decisions log model, expiry and all four token prices; expiries that
+//           pass while paused or off log "lapsed". Every human message that arrives
+//           between turns logs a "return" with the first reply's real cache tokens,
+//           cost, model and prices, plus the away period's (shadow) keepalives.
+//           Every finished compaction logs a "compaction" with its real cost.
 // Log:      ~/.private-ai-harness/keepalive.jsonl
 // Report:   node extension.mjs --report [--json] [log path]
 // Selftest: node extension.mjs --selftest
 import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -59,6 +65,9 @@ const COMPACT_INSTRUCTIONS = "The user stepped away. Preserve open tasks, agreed
   "file paths, commands, and the next step so work resumes without re-explaining.";
 const DEFAULTS = Object.freeze({ capUsd: 1, leadSeconds: 30, ttlSeconds: null, arm: "challenger" });
 const ARMS = Object.freeze(["challenger", "control"]);
+const ARM_CHOICES = Object.freeze([...ARMS, "random"]);
+// The stop rule's own compaction: a cost of the challenger policy, unlike /break:long.
+const LIMIT_COMPACT_REASON = "keepalive limit";
 // Blocking-wait arguments per tool, with the tool's own minimum and default (seconds).
 const WAIT_ARGS = Object.freeze({
   bash: { key: "initial_wait", min: 30, fallback: 30 },
@@ -83,13 +92,15 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // ── Pure decision logic (covered by --selftest) ───────────────────────────────
 
+const PRICE_KEYS = Object.freeze({ cache_read: "read", cache_write: "write", input: "input", output: "output" });
+
+// USD per token for each billing category Copilot reports; null when absent.
 export function tokenPrices(copilotUsage) {
-  const prices = { read: null, write: null };
+  const prices = { read: null, write: null, input: null, output: null };
   for (const d of copilotUsage?.tokenDetails ?? []) {
     if (!(d?.batchSize > 0) || typeof d.costPerBatch !== "number") continue;
-    const usdPerToken = d.costPerBatch / d.batchSize / NANO_AIU_PER_USD;
-    if (d.tokenType === "cache_read") prices.read = usdPerToken;
-    if (d.tokenType === "cache_write") prices.write = usdPerToken;
+    const key = PRICE_KEYS[d.tokenType];
+    if (key) prices[key] = d.costPerBatch / d.batchSize / NANO_AIU_PER_USD;
   }
   return prices;
 }
@@ -113,10 +124,12 @@ export function nextCostUsd({ context, prices, lastKeepaliveUsd }) {
   return context * prices.read;
 }
 
-// Returns "wait" | "missed" | "no-price" | "stop" | "send".
+// Returns "wait" | "lapsed" | "missed" | "no-price" | "stop" | "send".
+// "lapsed": the cache expired between turns while paused or off, so nothing was sent.
 export function decide(s) {
-  if (s.off || s.paused || s.sending) return "wait";
+  if (s.sending) return "wait";
   if (!s.expiresAtMs || s.expiresAtMs === s.handledExpiryMs) return "wait";
+  if (s.off || s.paused) return s.betweenTurns && s.now >= s.expiresAtMs ? "lapsed" : "wait";
   if (!s.betweenTurns) return "wait";
   if (s.now >= s.expiresAtMs) return "missed";
   if (s.now < s.expiresAtMs - s.leadMs || s.now - s.lastTurnEnd < MIN_QUIET_MS) return "wait";
@@ -188,12 +201,46 @@ export function loadConfig(env = {}, fileText = null) {
     const n = Number(raw);
     return raw != null && raw !== "" && Number.isFinite(n) && n >= min && n <= max ? n : fallback;
   };
+  const rawArm = env.PRIVATE_AI_HARNESS_KEEPALIVE_ARM ?? file.arm;
+  const arm = ARM_CHOICES.find((a) => a === String(rawArm ?? "").toLowerCase());
   return {
     enabled: String(env.PRIVATE_AI_HARNESS_KEEPALIVE ?? "").toLowerCase() !== "off",
     capUsd: pick("PRIVATE_AI_HARNESS_KEEPALIVE_CAP_USD", "capUsd", DEFAULTS.capUsd, 0, 1000),
     leadSeconds: pick("PRIVATE_AI_HARNESS_KEEPALIVE_LEAD_SECONDS", "leadSeconds", DEFAULTS.leadSeconds, 1, 3600),
     ttlSeconds: pick("PRIVATE_AI_HARNESS_KEEPALIVE_TTL_SECONDS", "ttlSeconds", DEFAULTS.ttlSeconds, 1, 86_400),
-    arm: ARMS.find((a) => a === String(env.PRIVATE_AI_HARNESS_KEEPALIVE_ARM ?? file.arm ?? "").toLowerCase()) ?? DEFAULTS.arm,
+    arm: arm ?? DEFAULTS.arm,
+    armSource: !arm ? "default" : env.PRIVATE_AI_HARNESS_KEEPALIVE_ARM != null ? "env" : "file",
+  };
+}
+
+// Short stable id of the settings that shape decisions, so a log line can be tied
+// to the config in force when it was written (the file is re-read every 15s).
+export function configVersion({ capUsd, leadSeconds, ttlSeconds, arm }) {
+  return createHash("sha256").update(JSON.stringify({ capUsd, leadSeconds, ttlSeconds, arm })).digest("hex").slice(0, 12);
+}
+
+// The session's arm and why: requestedArm and armSource (env | file | default) from
+// config, plus the coin in [0, 1) that picked the arm when "random" was requested.
+export function assignArm({ arm, armSource }, coin) {
+  if (arm !== "random") return { arm, requestedArm: arm, armSource, coin: null };
+  return { arm: coin < 0.5 ? "challenger" : "control", requestedArm: arm, armSource, coin };
+}
+
+// What a finished compaction did and cost, from session.compaction_complete.
+export function compactionRecord(data) {
+  const used = data?.compactionTokensUsed;
+  return {
+    trigger: data?.trigger ?? null,
+    success: data?.success === true,
+    model: used?.model ?? data?.model ?? null,
+    costUsd: callCostUsd(used?.copilotUsage),
+    inputTokens: used?.inputTokens ?? null,
+    outputTokens: used?.outputTokens ?? null,
+    cacheReadTokens: used?.cacheReadTokens ?? null,
+    cacheWriteTokens: used?.cacheWriteTokens ?? null,
+    tokensRemoved: data?.tokensRemoved ?? null,
+    preCompactionTokens: data?.preCompactionTokens ?? null,
+    postCompactionTokens: data?.postCompactionTokens ?? null,
   };
 }
 
@@ -216,14 +263,15 @@ export function returnRecord({ away, usage, prices }) {
     avoidedUsd: spread == null ? null : read * spread,
     rebuildUsd: spread == null ? null : write * spread,
     ttftMs: usage?.timeToFirstTokenMs ?? null,
-    prices: { read: prices?.read ?? null, write: prices?.write ?? null },
+    prices: { read: prices?.read ?? null, write: prices?.write ?? null, input: prices?.input ?? null, output: prices?.output ?? null },
   };
 }
 
 // Per-arm savings from the log. A return is attributed to keepalives when at
 // least one (shadow) keepalive ran while the human was away: each fires only
 // near expiry, so without it the cache would have gone cold.
-//   challenger: saved = rebuilds skipped on attributed warm returns; spent = real keepalive cost.
+//   challenger: saved = rebuilds skipped on attributed warm returns; spent = real keepalive
+//               cost plus the stop rule's own compactions.
 //   control:    saved = rebuilds paid on attributed cold returns the shadow run had
 //               not given up on; spent = estimated shadow keepalive cost. A projection.
 // Sessions without an arm (older extension) or with a test TTL are left out.
@@ -240,13 +288,17 @@ export function summarize(events) {
     if (!ARMS.includes(joined?.arm) || joined.ttlSeconds) continue;
     const a = (arms[joined.arm] ??= {
       sessions: 0, from: null, to: null, returns: 0, warm: 0, cold: 0, keepalives: 0,
-      attributed: 0, attributedMisses: 0, savedUsd: 0, spentUsd: 0, coldRebuildUsd: 0, models: {},
+      attributed: 0, attributedMisses: 0, savedUsd: 0, spentUsd: 0, compactionUsd: 0, coldRebuildUsd: 0, models: {},
     });
     a.sessions += 1;
     let open = null;
     for (const e of es) {
       if (e.at && (!a.from || e.at < a.from)) a.from = e.at;
       if (e.at && (!a.to || e.at > a.to)) a.to = e.at;
+      if (e.kind === "compaction" && e.reason === LIMIT_COMPACT_REASON) {
+        a.compactionUsd += e.costUsd ?? 0;
+        a.spentUsd += e.costUsd ?? 0;
+      }
       if (e.kind === "send" || e.kind === "shadow-send") {
         a.keepalives += 1;
         open = (e.spent ?? 0) + (e.next ?? 0);
@@ -309,28 +361,46 @@ async function main() {
   }
 
   const cliVersion = detectCliVersion();
-  const arm = config.arm;
+  const version = (() => { try { return JSON.parse(readText(join(REPO_ROOT, ".claude-plugin", "plugin.json"))).version ?? null; } catch { return null; } })();
+  const assigned = assignArm(config, Math.random());
+  const arm = assigned.arm;
   const shadow = arm === "control";
   const st = {
     expiresAtMs: null, handledExpiryMs: null, betweenTurns: false, lastTurnEnd: 0,
     realExpiresAtMs: null, ttlMs: null, model: null, away: null, stopped: false, compactedAway: false,
-    context: 0, prices: { read: null, write: null },
-    spent: 0, count: 0, inKeepalive: false, keepaliveTurnUsd: 0,
+    context: 0, prices: { read: null, write: null, input: null, output: null },
+    spent: 0, count: 0, inKeepalive: false, keepaliveTurnUsd: 0, breakId: null, breakStartedAt: 0,
     paused: false, off: false, sending: false, pendingCompact: null, compacting: false, changedSinceCompact: true,
+    compactReason: null,
   };
   let session;
+  const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
   const note = (message, level = "info") => { session.log(`keepalive: ${message}`, { level }).catch(() => {}); };
+
+  // A break is one away period: the main agent idle after real work, until the
+  // next non-keepalive turn starts. Its decision event says which arm ran and why.
+  function openBreak() {
+    if (st.breakId) return;
+    st.breakId = randomUUID();
+    st.breakStartedAt = st.lastTurnEnd;
+    log({
+      kind: "break", breakId: st.breakId, ...assigned, configVersion: configVersion(config), version,
+      model: st.model, context: st.context, prices: { ...st.prices }, expiresAt: iso(st.expiresAtMs),
+    });
+  }
 
   function compact(reason) {
     const api = session.rpc?.history;
     const fail = (detail) => {
+      st.compactReason = null;
       log({ kind: "compact-failed", reason, detail, cliVersion });
       note(`automatic compaction failed (${detail}) on Copilot CLI ${cliVersion}. Run /compact yourself.`, "warning");
       beep();
     };
     if (typeof api?.compact !== "function") return fail("history.compact is not available");
     st.compacting = true;
+    st.compactReason = reason;
     const slow = setTimeout(() => {
       log({ kind: "compact-slow", reason, afterSeconds: COMPACT_SLOW_MS / 1000 });
       note(`compaction still running after ${COMPACT_SLOW_MS / 1000}s; waiting for Copilot to finish it.`);
@@ -361,6 +431,8 @@ async function main() {
         break;
       case "session.compaction_complete":
         st.compacting = false;
+        log({ kind: "compaction", reason: st.compactReason, arm, breakId: st.breakId, ...compactionRecord(d) });
+        st.compactReason = null;
         if (d.success === true && st.betweenTurns) st.compactedAway = true;
         if (pausesAfterCompaction({ type: e.type, data: d }) && !st.paused) {
           st.paused = true;
@@ -370,6 +442,7 @@ async function main() {
         break;
       case "assistant.turn_start":
         st.betweenTurns = false;
+        if (!st.inKeepalive) st.breakId = null;
         break;
       case "assistant.turn_end":
         st.betweenTurns = true;
@@ -385,8 +458,7 @@ async function main() {
         if (d.model) st.model = d.model;
         if (d.inputTokens > 0) st.context = d.inputTokens;
         const p = tokenPrices(d.copilotUsage);
-        if (p.read != null) st.prices.read = p.read;
-        if (p.write != null) st.prices.write = p.write;
+        for (const [k, v] of Object.entries(p)) if (v != null) st.prices[k] = v;
         if (st.inKeepalive) {
           const cost = callCostUsd(d.copilotUsage);
           if (cost != null) { st.spent += cost; st.keepaliveTurnUsd += cost; }
@@ -399,10 +471,13 @@ async function main() {
       }
       case "user.message": {
         st.inKeepalive = d.source === SOURCE;
+        if (st.inKeepalive) break;
         if (!isHumanMessage(d)) { st.away = null; break; }
         const now = Date.now();
-        st.away = st.betweenTurns && st.lastTurnEnd > 0 ? {
-          arm, awayMs: now - st.lastTurnEnd,
+        if (st.betweenTurns && st.lastTurnEnd > 0) openBreak();
+        st.away = st.betweenTurns && st.breakId ? {
+          arm, breakId: st.breakId, awayMs: now - st.breakStartedAt,
+          expiresAt: iso(st.realExpiresAtMs),
           expectedWarm: st.realExpiresAtMs ? now < st.realExpiresAtMs : null,
           keepalives: st.count, keepaliveUsd: st.spent, stopped: st.stopped,
           compacted: st.compactedAway, context: st.context,
@@ -420,6 +495,7 @@ async function main() {
       configReadAt = now;
     }
     if (st.compacting) return;
+    if (st.betweenTurns && st.lastTurnEnd > 0 && now - st.lastTurnEnd >= MIN_QUIET_MS) openBreak();
     if (st.pendingCompact && st.betweenTurns) {
       const reason = st.pendingCompact;
       st.pendingCompact = null;
@@ -433,9 +509,16 @@ async function main() {
     const action = decide({ ...st, now, leadMs: config.leadSeconds * 1000, limit, next });
     if (action === "wait") return;
     st.handledExpiryMs = st.expiresAtMs;
-    const detail = { arm, model: st.model, context: st.context, spent: st.spent, next, limit, count: st.count, expiresAt: new Date(st.expiresAtMs).toISOString() };
+    const detail = {
+      arm, breakId: st.breakId, configVersion: configVersion(config), model: st.model, context: st.context,
+      prices: { ...st.prices }, spent: st.spent, next, limit, count: st.count, expiresAt: iso(st.expiresAtMs),
+    };
+    if (action === "lapsed") {
+      log({ kind: action, reason: st.off ? "off" : st.stopped ? "stopped" : "paused", ...detail });
+      return;
+    }
     if (action === "missed" || action === "no-price") {
-      log({ kind: action, ...detail, prices: st.prices });
+      log({ kind: action, ...detail });
       return;
     }
     if (action === "stop") {
@@ -446,7 +529,7 @@ async function main() {
         if (st.count > 0) note(`control arm: would stop after ${st.count} keepalive(s) at ~${usd(st.spent)}. Nothing sent.`);
       } else if (st.count > 0) {
         note(`stopping after ${st.count} keepalive(s): ${usd(st.spent)} spent, next ${usd(next)} would pass ${usd(limit)}. Compacting.`);
-        st.pendingCompact = "keepalive limit";
+        st.pendingCompact = LIMIT_COMPACT_REASON;
       }
       return;
     }
@@ -516,7 +599,10 @@ async function main() {
   sessionId = session.sessionId;
   st.off = existsSync(join(OFF_DIR, sessionId));
   const compactApi = typeof session.rpc?.history?.compact;
-  log({ kind: "joined", cliVersion, arm, off: st.off, compactApi, capUsd: config.capUsd, leadSeconds: config.leadSeconds, ttlSeconds: config.ttlSeconds });
+  log({
+    kind: "joined", cliVersion, version, ...assigned, configVersion: configVersion(config), off: st.off, compactApi,
+    capUsd: config.capUsd, leadSeconds: config.leadSeconds, ttlSeconds: config.ttlSeconds,
+  });
   if (shadow) note("control arm: measuring only. No keepalives, wait capping or automatic compaction this session.");
   if (compactApi !== "function") {
     note(`history.compact is missing on Copilot CLI ${cliVersion}; /break:long and the keepalive limit will ask you to run /compact.`, "warning");
@@ -546,7 +632,8 @@ function selftest() {
 
   check("prices: cache read per token", near(prices.read, 0.2e-6));
   check("prices: cache write per token", near(prices.write, 5e-6));
-  check("prices: missing details give nulls", tokenPrices(undefined).read === null && tokenPrices({}).write === null);
+  check("prices: input and output per token", near(prices.input, 4e-6) && near(prices.output, 20e-6));
+  check("prices: missing details give nulls", tokenPrices(undefined).read === null && tokenPrices({}).write === null && tokenPrices({}).output === null);
   check("cost: totalNanoAiu converts to USD", near(callCostUsd(usage), 0.0419896));
   check("cost: falls back to token details", Math.abs(callCostUsd({ tokenDetails: usage.tokenDetails }) - 0.0419896) < 1e-5);
   check("cost: no usage gives null", callCostUsd(undefined) === null);
@@ -569,6 +656,12 @@ function selftest() {
   check("decide: each expiry handled once", decide({ ...base, handledExpiryMs: 1_020_000 }) === "wait");
   check("decide: paused, off and sending wait",
     ["paused", "off", "sending"].every((k) => decide({ ...base, [k]: true }) === "wait"));
+  check("decide: expiry passing while paused or off is logged as lapsed",
+    ["paused", "off"].every((k) => decide({ ...base, now: 1_020_000, [k]: true }) === "lapsed"));
+  check("decide: lapsed waits for the turn to end and fires once per expiry",
+    decide({ ...base, now: 1_020_000, paused: true, betweenTurns: false }) === "wait" &&
+    decide({ ...base, now: 1_020_000, paused: true, handledExpiryMs: 1_020_000 }) === "wait" &&
+    decide({ ...base, now: 1_020_000, sending: true }) === "wait");
 
   let spent = 0;
   let sends = 0;
@@ -665,11 +758,37 @@ function selftest() {
     loadConfig({}).arm === "challenger" && loadConfig({}, '{"arm": "control"}').arm === "control" &&
     loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "Challenger" }, '{"arm": "control"}').arm === "challenger" &&
     loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "treatment" }).arm === "challenger");
+  check("config: arm source says why",
+    loadConfig({}).armSource === "default" && loadConfig({}, '{"arm": "control"}').armSource === "file" &&
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "control" }, '{"arm": "random"}').armSource === "env" &&
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "treatment" }).armSource === "default");
+  const random = loadConfig({}, '{"arm": "Random"}');
+  check("arm: random flips the logged coin; fixed arms log no coin",
+    random.arm === "random" &&
+    assignArm(random, 0.2).arm === "challenger" && assignArm(random, 0.7).arm === "control" &&
+    assignArm(random, 0.7).coin === 0.7 && assignArm(random, 0.7).requestedArm === "random" &&
+    assignArm(loadConfig({}), 0.7).arm === "challenger" && assignArm(loadConfig({}), 0.7).coin === null);
+  check("config version: stable for the same settings, changes with any decision setting",
+    configVersion(loadConfig({})) === configVersion(loadConfig({}, "{}")) &&
+    configVersion(loadConfig({})) !== configVersion(loadConfig({}, '{"capUsd": 2}')) &&
+    configVersion(loadConfig({})) !== configVersion(loadConfig({}, '{"arm": "control"}')));
+
+  // Real session.compaction_complete shape (Copilot CLI 1.0.117, Opus 5.5).
+  const compaction = compactionRecord({
+    success: true, trigger: "manual", tokensRemoved: 300_000, preCompactionTokens: 330_000, postCompactionTokens: 30_000,
+    compactionTokensUsed: { model: "claude-opus-5.5", inputTokens: 332_798, outputTokens: 4_870, cacheReadTokens: 330_920,
+      cacheWriteTokens: 1_874, copilotUsage: { totalNanoAiu: 17_297_000_000, tokenDetails: [] } },
+  });
+  check("compaction: real cost, model and tokens from the event",
+    near(compaction.costUsd, 0.17297) && compaction.model === "claude-opus-5.5" && compaction.outputTokens === 4_870 &&
+    compaction.trigger === "manual" && compaction.success && compaction.postCompactionTokens === 30_000);
+  check("compaction: no usage gives a null cost", compactionRecord({ success: false }).costUsd === null);
 
   const away = { arm: "challenger", awayMs: 600_000, keepalives: 2, keepaliveUsd: 0.08, stopped: false };
   const warmRet = returnRecord({ away, prices, usage: { model: "m", cacheReadTokens: 200_000, cacheWriteTokens: 500, copilotUsage: usage } });
   check("return: warm when reads dominate; avoided rebuild at the price spread",
     warmRet.warm === true && near(warmRet.avoidedUsd, 200_000 * 4.8e-6) && warmRet.model === "m" && warmRet.keepalives === 2);
+  check("return: logs all four token prices", near(warmRet.prices.input, 4e-6) && near(warmRet.prices.output, 20e-6));
   const coldRet = returnRecord({ away, prices, usage: { cacheReadTokens: 3_000, cacheWriteTokens: 200_000 } });
   check("return: cold when writes dominate; rebuild paid", coldRet.warm === false && near(coldRet.rebuildUsd, 200_000 * 4.8e-6));
   check("return: no cache tokens or prices give nulls",
@@ -683,6 +802,9 @@ function selftest() {
     ev("c1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.9, at: "2026-11-08T00:00:00.000Z" }),
     ev("c1", "return", { keepalives: 0, keepaliveUsd: 0, warm: true, avoidedUsd: 0.5 }),
     ev("c1", "send", { spent: 0, next: 0.05 }),
+    ev("c1", "compaction", { reason: LIMIT_COMPACT_REASON, costUsd: 0.02 }),
+    ev("c1", "compaction", { reason: "break:long", costUsd: 0.5 }),
+    ev("c1", "compaction", { reason: null, costUsd: 0.5 }),
     ev("k1", "joined", { arm: "control" }),
     ev("k1", "shadow-send", { spent: 0, next: 0.04 }),
     ev("k1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: false, rebuildUsd: 0.9, stopped: false }),
@@ -691,9 +813,9 @@ function selftest() {
     ev("t1", "return", { keepalives: 1, keepaliveUsd: 1, warm: true, avoidedUsd: 9 }),
     ev("old", "send", { spent: 0, next: 1 }),
   ]);
-  check("summary: challenger credits only keepalive-attributed warm returns; open run spend counted",
-    near(sum.challenger.savedUsd, 0.9) && near(sum.challenger.spentUsd, 0.09) && sum.challenger.attributed === 1 &&
-    near(sum.challenger.netUsdPerWeek, 0.81));
+  check("summary: challenger credits only keepalive-attributed warm returns; open run and limit compactions spent",
+    near(sum.challenger.savedUsd, 0.9) && near(sum.challenger.spentUsd, 0.11) && near(sum.challenger.compactionUsd, 0.02) &&
+    sum.challenger.attributed === 1 && near(sum.challenger.netUsdPerWeek, 0.79));
   check("summary: control projects cold rebuilds the shadow run would have kept warm",
     near(sum.control.savedUsd, 0.9) && near(sum.control.spentUsd, 0.16) && sum.control.attributedMisses === 1 && sum.control.cold === 2);
   check("summary: test-TTL and pre-measurement sessions excluded", sum.challenger.sessions === 1 && Object.keys(sum).length === 2);
@@ -719,7 +841,7 @@ function report(args) {
     const projected = name === "control" ? " (projected: what keepalives would have done)" : "";
     console.log(`${name}${projected}: ${a.sessions} sessions, ${a.from?.slice(0, 10)} → ${a.to?.slice(0, 10)}`);
     console.log(`  returns ${a.returns}: ${a.warm} warm, ${a.cold} cold; cold rebuilds paid ${money(a.coldRebuildUsd)}`);
-    console.log(`  keepalives ${a.keepalives}, spent ${money(a.spentUsd)}; returns kept warm ${a.attributed}, keepalive runs without a saving ${a.attributedMisses}`);
+    console.log(`  keepalives ${a.keepalives}, spent ${money(a.spentUsd)} (compactions ${money(a.compactionUsd)}); returns kept warm ${a.attributed}, keepalive runs without a saving ${a.attributedMisses}`);
     console.log(`  saved ${money(a.savedUsd)}, net ${money(a.netUsd)}, net per week ${money(a.netUsdPerWeek)}`);
   }
   return 0;

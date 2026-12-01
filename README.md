@@ -190,20 +190,30 @@ cache lifetime the extension assumes (it never lengthens it).
 Log: `~/.private-ai-harness/keepalive.jsonl`. Selftest:
 `node extensions/private-ai-harness-keepalive/extension.mjs --selftest`.
 
-**Measuring savings.** Each human message sent between turns logs a `return`
-event. It records the first reply's real cache-read/write tokens, cost, model
-and prices, plus the keepalives of the away period. The experiment arm is set
-per user with `PRIVATE_AI_HARNESS_KEEPALIVE_ARM` or `"arm"` in `keepalive.json`
-and fixed when a session joins:
+**Measuring savings.** Each away period opens with a `break` event: a
+`breakId` that tags every decision until the human returns, plus the arm and
+why (`requestedArm`, `armSource`, `coin`), the config hash (`configVersion`)
+and the plugin version. Every decision (`send`, `stop`, `missed`, `no-price`,
+their shadow forms, and `lapsed` for an expiry that passes while paused or
+off) logs the model, cache expiry and input, output, cache-read and
+cache-write prices. Each human message sent between turns logs a `return`
+event with the first reply's real cache-read/write tokens, cost, model, prices
+and the expiry in force, plus the keepalives of the away period. Every finished
+compaction logs a `compaction` event with its real cost. The experiment arm is
+set per user with `PRIVATE_AI_HARNESS_KEEPALIVE_ARM` or `"arm"` in
+`keepalive.json` and fixed when a session joins:
 
 - **`challenger`** (default): keepalives run as described above.
 - **`control`**: measures only. The same decisions run in shadow
   (`shadow-send` / `shadow-stop` with estimated cost). Nothing is sent, no
   waits are capped, and nothing is compacted automatically.
+- **`random`**: a coin flipped when the session joins picks one of the two;
+  the coin is logged.
 
 `node extensions/private-ai-harness-keepalive/extension.mjs --report [--json]`
 summarizes each arm. Challenger: rebuilds avoided on warm returns that a
-keepalive kept warm, minus real keepalive spend. Control: rebuilds paid on
+keepalive kept warm, minus real keepalive spend and the cost of the
+compactions the stop rule ran. Control: rebuilds paid on
 cold returns that the shadow run would have kept warm, minus its estimated
 spend (a projection). Both show net per week. Sessions joined before this
 version or with a test TTL are left out.
