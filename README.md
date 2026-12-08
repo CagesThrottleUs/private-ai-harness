@@ -181,7 +181,9 @@ warm automatically while you are away:
   way; automatic compactions don't.
 - **`/break:off`:** no keepalives or wait capping for the rest of the session.
 - **`/break:savings`:** what keepalives saved over the last 30 days (the live
-  window), per arm, in the timeline.
+  window), per arm: saved − spent = net, each with the arithmetic behind it
+  (returns × average rebuild avoided, keepalives × average cost), and a short
+  note on how the figures are calculated.
 - **`/break:cleanup`:** show how much disk the event log uses (live window and
   archive). `/break:cleanup --confirm` erases the archive; the live window is
   kept.

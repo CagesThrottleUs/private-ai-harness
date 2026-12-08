@@ -349,28 +349,75 @@ export function summarize(events) {
 
 // ── Commands and reports (pure; covered by --selftest) ───────────────────────
 
-const money = (x) => (x == null ? "n/a" : `$${x.toFixed(2)}`);
+const money = (x, digits = 2) => (x == null ? "n/a" : `${x < 0 ? "−" : ""}$${Math.abs(x).toFixed(digits)}`);
+const day = (iso) => iso?.slice(0, 10) ?? "?";
+const average = (total, n) => (n > 0 ? total / n : null);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// Human-readable lines for summarize() output, shared by --report and /break:savings.
-export function formatArms(arms) {
-  return Object.entries(arms).flatMap(([name, a]) => [
-    `${name}${name === "control" ? " (projected: what keepalives would have done)" : ""}: ` +
-      `${a.sessions} sessions, ${a.from?.slice(0, 10)} → ${a.to?.slice(0, 10)}`,
-    `  returns ${a.returns}: ${a.warm} warm, ${a.cold} cold; cold rebuilds paid ${money(a.coldRebuildUsd)}`,
-    `  keepalives ${a.keepalives}, spent ${money(a.spentUsd)} (compactions ${money(a.compactionUsd)}); ` +
-      `returns kept warm ${a.attributed}, keepalive runs without a saving ${a.attributedMisses}`,
-    `  saved ${money(a.savedUsd)}, net ${money(a.netUsd)}, net per week ${money(a.netUsdPerWeek)}`,
-  ]);
+// Rows of [label, value, how] as aligned columns; a null row is a blank line.
+// Copilot's timeline renders Markdown, so keep each line's indent under 4 spaces
+// (more makes a code block), and start no line with a list marker (+ - * 1.) or
+// "word:" (rendered as a link); arithmetic signs go in the value column.
+export function alignRows(rows, indent = "  ") {
+  const present = rows.filter(Boolean);
+  const labelWidth = Math.max(...present.map(([label]) => label.length));
+  const valueWidth = Math.max(...present.map(([, value]) => value.length));
+  return rows.map((row) => {
+    if (!row) return "";
+    const [label, value, how] = row;
+    return `${indent}${label.padEnd(labelWidth)}  ${value.padStart(valueWidth)}${how ? `    ${how}` : ""}`;
+  });
+}
+
+// One arm's block: counts, then saved − spent = net with the arithmetic shown.
+function formatArm(name, a) {
+  const projected = name === "control";
+  const keepaliveUsd = a.spentUsd - a.compactionUsd;
+  const days = a.from && a.to ? (Date.parse(a.to) - Date.parse(a.from)) / DAY_MS : 0;
+  const perReturn = average(a.savedUsd, a.attributed);
+  const perKeepalive = average(keepaliveUsd, a.keepalives);
+  const title = projected ? "control arm · projected, keepalives simulated but never sent" : "challenger arm · keepalives sent";
+  return [
+    `${title} · ${plural(a.sessions, "session")} · ${day(a.from)} → ${day(a.to)}`,
+    "",
+    ...alignRows([
+      ["Returns after a break", `${a.returns}`, `${a.warm} warm, ${a.cold} cold`],
+      ["Cold rebuilds paid", money(a.coldRebuildUsd), a.cold ? `cache rewritten on the ${plural(a.cold, "cold return")}` : ""],
+      [projected ? "Would have kept warm" : "Kept warm by keepalives", `${a.attributed}`,
+        a.attributedMisses ? `${plural(a.attributedMisses, "other break")} had keepalives but no saving` : ""],
+      null,
+      ["Saved", money(a.savedUsd), perReturn == null ? "no return kept warm yet"
+        : `${plural(a.attributed, "return")} × ${money(perReturn, 3)} average rebuild ${projected ? "paid that keepalives would avoid" : "avoided"}`],
+      ["Spent", `− ${money(a.spentUsd)}`, `${plural(a.keepalives, "keepalive")} × ${money(perKeepalive, 3)} = ${money(keepaliveUsd)}` +
+        `${a.compactionUsd > 0 ? `, + ${money(a.compactionUsd)} stop-rule compactions` : ""}`],
+      ["Net", `= ${money(a.netUsd)}`, a.netUsdPerWeek == null ? "" : `≈ ${money(a.netUsdPerWeek)} per week over ${days.toFixed(1)} days`],
+    ]),
+  ];
+}
+
+const HOW_CALCULATED = Object.freeze([
+  "How this is calculated",
+  "  • A return is your first message after a break. Warm means its reply mostly read the prompt cache; cold means it had to rewrite it.",
+  "  • A return counts only if at least one keepalive ran during that break: each fires just before the cache expires, so without it the cache would have gone cold.",
+  "  • Saved = per counted warm return, cache tokens read × (cache-write − cache-read price), the rebuild it skipped.",
+  "  • Spent = the real cost of every keepalive, plus compactions the stop rule ran.",
+  "  • Net = saved − spent. Per week = net ÷ weeks between the first and last event.",
+]);
+
+// Report body for summarize() output, shared by --report and /break:savings:
+// one block per arm, blank lines between sections, then the method.
+export function formatSummary(arms, title) {
+  const entries = Object.entries(arms);
+  if (!entries.length) return `${title}\n\n  No measured sessions yet.`;
+  const net = arms.challenger ? `\n\n  Net ${arms.challenger.netUsd < 0 ? "cost" : "saved"} by keepalives  ${money(Math.abs(arms.challenger.netUsd))}` : "";
+  const blocks = entries.map(([name, a]) => formatArm(name, a).join("\n"));
+  return [`${title}${net}`, ...blocks, HOW_CALCULATED.join("\n")].join("\n\n");
 }
 
 // /break:savings text for the events of one window.
 export function savingsMessage(events, { fromMs, toMs, windowDays }) {
-  const arms = summarize(events);
   const span = `${new Date(fromMs).toISOString().slice(0, 10)} → ${new Date(toMs).toISOString().slice(0, 10)}`;
-  const head = `savings, last ${windowDays} days (${span}):`;
-  if (!Object.keys(arms).length) return `${head} no measured sessions yet.`;
-  const net = arms.challenger ? ` Net ${money(arms.challenger.netUsd)} from keepalives.` : "";
-  return [`${head}${net}`, ...formatArms(arms)].join("\n");
+  return formatSummary(summarize(events), `savings over the last ${windowDays} days (${span})`);
 }
 
 // Flags from a slash command's raw argument string, plus anything unrecognised.
@@ -1009,10 +1056,21 @@ function selftest() {
     ev("c1", "send", { spent: 0, next: 0.04 }),
     ev("c1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.9 }),
   ], span);
-  check("savings: headline net over the window, then per-arm detail",
-    savings.startsWith("savings, last 30 days (2026-11-08 → 2026-12-08): Net $0.86 from keepalives.") &&
-    savings.includes("saved $0.90"));
-  check("savings: empty window says so", savingsMessage([], span).endsWith("no measured sessions yet."));
+  const savingsLines = savings.split("\n");
+  check("savings: title, net headline, then a blank line before each section",
+    savingsLines[0] === "savings over the last 30 days (2026-11-08 → 2026-12-08)" && savingsLines[1] === "" &&
+    savingsLines[2] === "  Net saved by keepalives  $0.86" && savingsLines[3] === "" &&
+    savingsLines[4].startsWith("challenger arm · keepalives sent · 1 session ·") && savings.includes("\n\nHow this is calculated\n"));
+  check("savings: each total shows its arithmetic, values right-aligned in one column",
+    /  Saved {2,}\$0\.90 {4}1 return × \$0\.900 average rebuild avoided/.test(savings) &&
+    /  Spent {2,}− \$0\.04 {4}1 keepalive × \$0\.040 = \$0\.04$/m.test(savings) &&
+    /  Net {2,}= \$0\.86$/m.test(savings) &&
+    new Set(["Saved", "Spent", "Net"].map((l) => savingsLines.find((x) => x.startsWith(`  ${l}  `)).indexOf("$0."))).size === 1 &&
+    savingsLines.every((l) => !/^ {4}|^\s*[-+*] |^\w+:/.test(l)));
+  check("savings: a net loss reads as a cost, never a negative saving",
+    formatSummary({ challenger: { ...summarize([ev("x", "joined", { arm: "challenger" }), ev("x", "send", { spent: 0, next: 0.5 })]).challenger } }, "t")
+      .includes("Net cost by keepalives  $0.50"));
+  check("savings: empty window says so", savingsMessage([], span).endsWith("No measured sessions yet."));
 
   const flagsOf = parseFlags("  --confirm  extra ", ["--confirm"]);
   check("flags: known flags and leftovers split", flagsOf.flags.has("--confirm") && flagsOf.unknown.join() === "extra" &&
@@ -1138,7 +1196,7 @@ function report(argv) {
   const source = path ?? LOG_DIR;
   if (values.json) { console.log(JSON.stringify(arms, null, 2)); return 0; }
   if (!Object.keys(arms).length) { console.log(`keepalive report: no measured sessions in ${source} yet.`); return 0; }
-  console.log(formatArms(arms).join("\n"));
+  console.log(formatSummary(arms, `keepalive savings · ${days == null ? "whole log" : `last ${days} days`} · ${source}`));
   return 0;
 }
 
