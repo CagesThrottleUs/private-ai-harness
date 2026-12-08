@@ -12,7 +12,10 @@
 // Stop rule (ski rental): stop once keepalive spend + the next keepalive would
 // exceed min(cap, rebuild saved), where rebuild saved = context × (cache-write −
 // cache-read price). Then compact and wait for your next message, which resets
-// the spend.
+// the spend. A keepalive that finds the prompt changed (it writes more cache than
+// it reads) pays a rebuild your return would have paid anyway: once per away
+// period that rebuild is left out of the spend and the next keepalive is
+// estimated as a warm read; a second one counts in full.
 //
 // Mid-turn: a turn stays open while a tool blocks, and no message can reach the
 // model until the tool returns. So a main-agent pre-tool hook caps sync bash
@@ -142,6 +145,17 @@ export function nextCostUsd({ context, prices, lastKeepaliveUsd }) {
   return context * prices.read;
 }
 
+// A keepalive that wrote more cache than it read found the prompt prefix changed
+// (a new canvas, tool or instruction), so it paid the rebuild your return would
+// have paid anyway. That rebuild is sunk and the cache is warm again: leave it out
+// of the stop-rule spend and estimate the next keepalive as a warm read. Only once
+// per away period; a second cold keepalive means the cache is not holding, so it
+// counts in full and the stop rule trips.
+export function settleKeepaliveTurn({ turnUsd, readTokens, writeTokens, forgivenUsd }) {
+  if (writeTokens > readTokens && !(forgivenUsd > 0)) return { forgivenUsd: turnUsd, lastKeepaliveUsd: null };
+  return { forgivenUsd, lastKeepaliveUsd: turnUsd };
+}
+
 // Returns "wait" | "lapsed" | "missed" | "no-price" | "stop" | "send".
 // "lapsed": the cache expired between turns while paused or off, so nothing was sent.
 export function decide(s) {
@@ -162,7 +176,7 @@ export function effectiveExpiryMs(expiresAtMs, nowMs, ttlSeconds) {
 // Control arm: account for the keepalive that wasn't sent (its estimated cost and
 // the cache life it would have bought) so the shadow run keeps deciding.
 export function shadowKeepalive({ spent, next, now, ttlMs }) {
-  return { spent: spent + next, keepaliveTurnUsd: next, expiresAtMs: now + ttlMs };
+  return { spent: spent + next, keepaliveTurnUsd: next, lastKeepaliveUsd: next, expiresAtMs: now + ttlMs };
 }
 
 // Returns { kind, args } when a main-agent tool call would block past the cache
@@ -505,6 +519,7 @@ async function main() {
     realExpiresAtMs: null, ttlMs: null, model: null, away: null, stopped: false, compactedAway: false,
     context: 0, prices: { read: null, write: null, input: null, output: null },
     spent: 0, count: 0, inKeepalive: false, keepaliveTurnUsd: 0, breakId: null, breakStartedAt: 0,
+    keepaliveTurnRead: 0, keepaliveTurnWrite: 0, lastKeepaliveUsd: null, forgivenUsd: 0,
     paused: false, off: false, sending: false, pendingCompact: null, compacting: false, changedSinceCompact: true,
     compactReason: null,
   };
@@ -635,6 +650,18 @@ async function main() {
         st.betweenTurns = true;
         st.turnActive = false;
         st.lastTurnEnd = Date.now();
+        if (st.inKeepalive && !shadow) {
+          const before = st.forgivenUsd;
+          Object.assign(st, settleKeepaliveTurn({
+            turnUsd: st.keepaliveTurnUsd, readTokens: st.keepaliveTurnRead,
+            writeTokens: st.keepaliveTurnWrite, forgivenUsd: st.forgivenUsd,
+          }));
+          if (st.forgivenUsd !== before) {
+            log({ kind: "rebuilt", breakId: st.breakId, count: st.count, costUsd: st.forgivenUsd,
+              cacheReadTokens: st.keepaliveTurnRead, cacheWriteTokens: st.keepaliveTurnWrite });
+            note(`rebuilt the cache on keepalive ${st.count} (the prompt changed): ${usd(st.forgivenUsd)} not counted toward the stop limit.`);
+          }
+        }
         break;
       case "assistant.usage": {
         const expires = Date.parse(d.cacheExpiresAt ?? "");
@@ -650,6 +677,8 @@ async function main() {
         if (st.inKeepalive) {
           const cost = callCostUsd(d.copilotUsage);
           if (cost != null) { st.spent += cost; st.keepaliveTurnUsd += cost; }
+          st.keepaliveTurnRead += d.cacheReadTokens ?? 0;
+          st.keepaliveTurnWrite += d.cacheWriteTokens ?? 0;
         }
         if (st.away && (d.initiator ?? "user") === "user" && d.interactionType !== "conversation-compaction") {
           log({ kind: "return", ...returnRecord({ away: st.away, usage: d, prices: st.prices }) });
@@ -670,7 +699,8 @@ async function main() {
           keepalives: st.count, keepaliveUsd: st.spent, stopped: st.stopped,
           compacted: st.compactedAway, context: st.context,
         } : null;
-        Object.assign(st, { spent: 0, count: 0, keepaliveTurnUsd: 0, paused: false, stopped: false, compactedAway: false });
+        Object.assign(st, { spent: 0, count: 0, keepaliveTurnUsd: 0, lastKeepaliveUsd: null, forgivenUsd: 0,
+          paused: false, stopped: false, compactedAway: false });
         break;
       }
     }
@@ -693,14 +723,18 @@ async function main() {
       return;
     }
     const limit = stopLimitUsd({ context: st.context, prices: st.prices, capUsd: config.capUsd });
-    const next = nextCostUsd({ context: st.context, prices: st.prices, lastKeepaliveUsd: st.count > 0 ? st.keepaliveTurnUsd : null });
-    const action = decide({ ...st, now, leadMs: config.leadSeconds * 1000, limit, next });
+    const next = nextCostUsd({ context: st.context, prices: st.prices, lastKeepaliveUsd: st.lastKeepaliveUsd });
+    // Stop-rule spend leaves out a forgiven cache rebuild; logs keep the full spend.
+    const counted = st.spent - st.forgivenUsd;
+    const action = decide({ ...st, spent: counted, now, leadMs: config.leadSeconds * 1000, limit, next });
     if (action === "wait") return;
     st.handledExpiryMs = st.expiresAtMs;
     const detail = {
       arm, breakId: st.breakId, configVersion: configVersion(config), model: st.model, context: st.context,
-      prices: { ...st.prices }, spent: st.spent, next, limit, count: st.count, expiresAt: iso(st.expiresAtMs),
+      prices: { ...st.prices }, spent: st.spent, forgivenUsd: st.forgivenUsd, next, limit, count: st.count,
+      expiresAt: iso(st.expiresAtMs),
     };
+    const spentText = st.forgivenUsd > 0 ? `${usd(counted)} counted (${usd(st.spent)} spent)` : `${usd(st.spent)} spent`;
     if (action === "lapsed") {
       log({ kind: action, reason: st.off ? "off" : st.stopped ? "stopped" : "paused", ...detail });
       return;
@@ -716,7 +750,7 @@ async function main() {
       if (shadow) {
         if (st.count > 0) note(`control arm: would stop after ${st.count} keepalive(s) at ~${usd(st.spent)}. Nothing sent.`);
       } else if (st.count > 0) {
-        note(`stopping after ${st.count} keepalive(s): ${usd(st.spent)} spent, next ${usd(next)} would pass ${usd(limit)}. Compacting.`);
+        note(`stopping after ${st.count} keepalive(s): ${spentText}, next ${usd(next)} would pass ${usd(limit)}. Compacting.`);
         requestCompaction(LIMIT_COMPACT_REASON, resumeAfterCompaction);
       }
       return;
@@ -728,10 +762,10 @@ async function main() {
       note(`control arm: would send keepalive ${st.count} · ~${usd(st.spent)} · stop at ${usd(limit)}. Nothing sent.`);
       return;
     }
-    st.keepaliveTurnUsd = 0;
+    Object.assign(st, { keepaliveTurnUsd: 0, keepaliveTurnRead: 0, keepaliveTurnWrite: 0 });
     st.sending = true;
     log({ kind: "send", ...detail, count: st.count });
-    note(`${st.count} · ${usd(st.spent)} spent · next ~${usd(next)} · stop at ${usd(limit)}`);
+    note(`${st.count} · ${spentText} · next ~${usd(next)} · stop at ${usd(limit)}`);
     try {
       await session.send({ prompt: PROMPT, source: SOURCE });
     } catch (err) {
@@ -899,13 +933,29 @@ function selftest() {
   while (decide({ ...base, spent, next: 0.042, limit: 0.92745 }) === "send") { spent += 0.042; sends += 1; }
   check("ski rental: 22 keepalives at 193k context, then stop", sends === 22);
 
+  // Real sequence (2026-12-08): a canvas extension changed the system prompt, so the
+  // first keepalive at 250k context read 52,738 and wrote 197,143 tokens ($0.997).
+  // Reusing that cost as the next estimate stopped and compacted a just-warmed cache.
+  const coldTurn = { turnUsd: 0.9974586, readTokens: 52_738, writeTokens: 197_143 };
+  const forgiven = settleKeepaliveTurn({ ...coldTurn, forgivenUsd: 0 });
+  const warmNext = nextCostUsd({ context: 249_885, prices, lastKeepaliveUsd: forgiven.lastKeepaliveUsd });
+  check("rebuild: a cold keepalive is forgiven and the next is estimated as a warm read",
+    forgiven.forgivenUsd === coldTurn.turnUsd && near(warmNext, 249_885 * 0.2e-6) &&
+    decide({ ...base, spent: coldTurn.turnUsd - forgiven.forgivenUsd, next: warmNext, limit: 1 }) === "send");
+  const again = settleKeepaliveTurn({ ...coldTurn, forgivenUsd: forgiven.forgivenUsd });
+  check("rebuild: a second cold keepalive counts in full and stops",
+    again.forgivenUsd === coldTurn.turnUsd && again.lastKeepaliveUsd === coldTurn.turnUsd &&
+    decide({ ...base, spent: 2 * coldTurn.turnUsd - again.forgivenUsd, next: again.lastKeepaliveUsd, limit: 1 }) === "stop");
+  check("rebuild: a warm keepalive's cost is the next estimate",
+    settleKeepaliveTurn({ turnUsd: 0.05, readTokens: 249_000, writeTokens: 400, forgivenUsd: 0 }).lastKeepaliveUsd === 0.05);
+
   // Control arm over time: tick each second, as the runtime does, from the first
   // expiry until the shadow run stops. It must send as many as the limit allows.
-  let sim = { ...base, expiresAtMs: 1_300_000, spent: 0, count: 0, keepaliveTurnUsd: 0 };
+  let sim = { ...base, expiresAtMs: 1_300_000, spent: 0, count: 0, keepaliveTurnUsd: 0, lastKeepaliveUsd: null };
   let shadowSends = 0;
   let outcome = "wait";
   for (let now = base.now; now < base.now + 6 * 3600_000 && outcome !== "stop"; now += 1000) {
-    const next = nextCostUsd({ context: 193_218, prices, lastKeepaliveUsd: sim.count > 0 ? sim.keepaliveTurnUsd : null });
+    const next = nextCostUsd({ context: 193_218, prices, lastKeepaliveUsd: sim.lastKeepaliveUsd });
     outcome = decide({ ...sim, now, next, limit: 0.92745 });
     if (outcome === "wait") continue;
     sim.handledExpiryMs = sim.expiresAtMs;

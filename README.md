@@ -165,7 +165,10 @@ warm automatically while you are away:
   adapts to every model's cache lifetime.
 - **Until:** keepalive spend plus the next keepalive would exceed the smaller of
   your cap (default $1) and what one rebuild would cost extra. Then it compacts
-  and waits. Your next message resets the spend.
+  and waits. Your next message resets the spend. If a keepalive finds the
+  prompt changed (a new canvas, tool, or instruction) it rebuilds the cache,
+  which your return would have paid anyway; that rebuild is left out of the
+  spend once per away period, and a second one counts in full.
 - **Mid-turn:** no message reaches the model while a tool blocks, so a 10-minute
   build would expire the cache. A main-agent pre-tool hook caps sync `bash`
   `initial_wait` and `read_bash` `delay` at the time left before expiry minus
