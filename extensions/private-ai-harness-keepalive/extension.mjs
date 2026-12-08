@@ -134,9 +134,30 @@ export function callCostUsd(copilotUsage) {
   return nano / NANO_AIU_PER_USD;
 }
 
+// Price per token to rebuild a cold prompt: cache_write when the model bills
+// cache writes (Anthropic, OpenAI), else standard input (implicit caches like
+// Gemini that report cache_write = 0 and bill misses at the input rate).
+export function rebuildPrice(prices) {
+  if (prices?.write > 0) return prices.write;
+  if (prices?.write === 0 && prices?.input > 0) return prices.input;
+  return null;
+}
+
+// Tokens that paid the rebuild price on a call: cacheWriteTokens for explicit
+// caches, or uncached input tokens (inputTokens − cacheReadTokens) for implicit
+// caches where cache_write is billed at 0 and misses appear in inputTokens.
+export function rebuiltTokens(usage, prices) {
+  const write = usage?.cacheWriteTokens ?? 0;
+  if (prices?.write === 0 && write === 0) {
+    return Math.max(0, (usage?.inputTokens ?? 0) - (usage?.cacheReadTokens ?? 0));
+  }
+  return write;
+}
+
 export function stopLimitUsd({ context, prices, capUsd }) {
-  if (!(context > 0) || prices.read == null || prices.write == null) return null;
-  return Math.min(capUsd, context * (prices.write - prices.read));
+  const write = rebuildPrice(prices);
+  if (!(context > 0) || prices?.read == null || write == null) return null;
+  return Math.min(capUsd, Math.max(0, context * (write - prices.read)));
 }
 
 export function nextCostUsd({ context, prices, lastKeepaliveUsd }) {
@@ -283,17 +304,19 @@ export function compactionRecord(data) {
 export function returnRecord({ away, usage, prices }) {
   const read = usage?.cacheReadTokens ?? 0;
   const write = usage?.cacheWriteTokens ?? 0;
-  const spread = prices?.read != null && prices?.write != null ? prices.write - prices.read : null;
+  const rebuilt = rebuiltTokens(usage, prices);
+  const writePrice = rebuildPrice(prices);
+  const spread = prices?.read != null && writePrice != null ? Math.max(0, writePrice - prices.read) : null;
   return {
     ...away,
     model: usage?.model ?? null,
-    warm: read + write > 0 ? read >= write : null,
+    warm: read + rebuilt > 0 ? read >= rebuilt : null,
     cacheReadTokens: read,
     cacheWriteTokens: write,
     inputTokens: usage?.inputTokens ?? null,
     costUsd: callCostUsd(usage?.copilotUsage),
     avoidedUsd: spread == null ? null : read * spread,
-    rebuildUsd: spread == null ? null : write * spread,
+    rebuildUsd: spread == null ? null : rebuilt * spread,
     ttftMs: usage?.timeToFirstTokenMs ?? null,
     prices: { read: prices?.read ?? null, write: prices?.write ?? null, input: prices?.input ?? null, output: prices?.output ?? null },
   };
@@ -678,7 +701,7 @@ async function main() {
           const cost = callCostUsd(d.copilotUsage);
           if (cost != null) { st.spent += cost; st.keepaliveTurnUsd += cost; }
           st.keepaliveTurnRead += d.cacheReadTokens ?? 0;
-          st.keepaliveTurnWrite += d.cacheWriteTokens ?? 0;
+          st.keepaliveTurnWrite += rebuiltTokens(d, st.prices);
         }
         if (st.away && (d.initiator ?? "user") === "user" && d.interactionType !== "conversation-compaction") {
           log({ kind: "return", ...returnRecord({ away: st.away, usage: d, prices: st.prices }) });
@@ -906,6 +929,13 @@ function selftest() {
   check("limit: rebuild saved below cap", Math.abs(stopLimitUsd({ context: 193_218, prices, capUsd: 1 }) - 0.92745) < 1e-4);
   check("limit: cap binds for large context", stopLimitUsd({ context: 400_000, prices, capUsd: 1 }) === 1);
   check("limit: unknown write price gives null", stopLimitUsd({ context: 1000, prices: { read: 1e-7, write: null }, capUsd: 1 }) === null);
+  // Gemini 4 Neon on Copilot: implicit cache reports cache_write = $0, misses billed at input $3/M, read $0.15/M.
+  const implicitPrices = { read: 1.5e-7, write: 0, input: 3e-6, output: 15e-6 };
+  check("limit: implicit cache (write = 0) falls back to input price",
+    near(stopLimitUsd({ context: 200_000, prices: implicitPrices, capUsd: 1 }), 200_000 * 2.85e-6) &&
+    stopLimitUsd({ context: 365_392, prices: implicitPrices, capUsd: 1 }) === 1 &&
+    stopLimitUsd({ context: 1000, prices: { read: 1.5e-7, write: 0, input: null }, capUsd: 1 }) === null &&
+    stopLimitUsd({ context: 1000, prices: { read: 3e-6, write: 0, input: 3e-6 }, capUsd: 1 }) === 0);
   check("next: uses last keepalive cost", nextCostUsd({ context: 1, prices, lastKeepaliveUsd: 0.05 }) === 0.05);
   check("next: estimates from context first", near(nextCostUsd({ context: 100_000, prices, lastKeepaliveUsd: null }), 0.02));
 
@@ -1075,6 +1105,18 @@ function selftest() {
   check("return: no cache tokens or prices give nulls",
     returnRecord({ away, prices: { read: null, write: null }, usage: {} }).warm === null &&
     returnRecord({ away, prices: { read: null, write: null }, usage: {} }).avoidedUsd === null);
+  const implicitWarm = returnRecord({ away, prices: implicitPrices, usage: { model: "gemini-4-neon", inputTokens: 365_683, cacheReadTokens: 363_343, cacheWriteTokens: 0 } });
+  check("return: implicit cache warm uses input − read spread and preserves raw cacheWriteTokens",
+    implicitWarm.warm === true && implicitWarm.cacheWriteTokens === 0 &&
+    near(implicitWarm.avoidedUsd, 363_343 * 2.85e-6) && near(implicitWarm.rebuildUsd, 2_340 * 2.85e-6));
+  const implicitCold = returnRecord({ away, prices: implicitPrices, usage: { model: "gemini-4-neon", inputTokens: 365_683, cacheReadTokens: 0, cacheWriteTokens: 0 } });
+  check("return: implicit cache cold detects uncached inputTokens as rebuild",
+    implicitCold.warm === false && implicitCold.avoidedUsd === 0 && near(implicitCold.rebuildUsd, 365_683 * 2.85e-6));
+  check("return: implicit cache with no token counts gives warm null",
+    returnRecord({ away, prices: implicitPrices, usage: {} }).warm === null);
+  check("rebuilt: implicit cache cold keepalive counts uncached inputTokens",
+    rebuiltTokens({ inputTokens: 250_000, cacheReadTokens: 50_000, cacheWriteTokens: 0 }, implicitPrices) === 200_000 &&
+    rebuiltTokens({ inputTokens: 250_000, cacheReadTokens: 50_000, cacheWriteTokens: 10_000 }, prices) === 10_000);
 
   const ev = (session, kind, extra = {}) => ({ session, kind, at: "2026-11-01T00:00:00.000Z", ...extra });
   const sum = summarize([
