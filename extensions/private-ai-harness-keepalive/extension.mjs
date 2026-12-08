@@ -24,8 +24,14 @@
 // (yours or ours), and never starts while another is running. A manual /compact
 // pauses keepalives until your next message, like /break:long.
 //
-// Commands: /break:long  compact now; keepalives pause until you type again.
-//           /break:off   no keepalives or wait capping for the rest of this session.
+// Commands: /break:long     compact now; keepalives pause until you type again.
+//           /break:exit     compact now, and only once that compaction has completed,
+//                           exit Copilot CLI (SIGTERM to the parent CLI, which shuts down
+//                           gracefully). A failed compaction does not exit.
+//           /break:off      no keepalives or wait capping for the rest of this session.
+//           /break:savings  keepalive savings over the live window (last 30 days).
+//           /break:cleanup  show the event log's disk use; with --confirm, erase the
+//                           archive (events older than the live window).
 //           Copilot CLI may print "No client found for command" even though the
 //           command ran (github/copilot-cli#5412); each handler logs its own receipt.
 // Config:   PRIVATE_AI_HARNESS_KEEPALIVE=off disables the extension.
@@ -46,16 +52,24 @@
 //           between turns logs a "return" with the first reply's real cache tokens,
 //           cost, model and prices, plus the away period's (shadow) keepalives.
 //           Every finished compaction logs a "compaction" with its real cost.
-// Log:      ~/.private-ai-harness/keepalive.jsonl
-// Report:   node extension.mjs --report [--json] [log path]
+// Log:      ~/.private-ai-harness/keepalive/{live,archive}/YYYY-MM-DD.jsonl (see
+//           ../lib/event-log.mjs): every event has `ns`, nanoseconds since
+//           2026-01-01T00:00:00Z. live/ holds the last 30 days; older days move to
+//           archive/, which is kept in full until /break:cleanup --confirm. The old
+//           single-file log ~/.private-ai-harness/keepalive.jsonl is folded in once.
+// Report:   node extension.mjs --report [--json] [--days N] [log file]
 // Selftest: node extension.mjs --selftest
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { EventEmitter, once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { detectCliVersion, loadJoinSession } from "../lib/copilot-sdk.mjs";
+import { DAY_MS, createNsClock, eventNs, formatBytes, msToNs, nsToMs, openEventLog, parseEvents } from "../lib/event-log.mjs";
 
 const SOURCE = "agent-keepalive";
 const TAG = "[keepalive]";
@@ -82,10 +96,14 @@ const MIN_QUIET_MS = 15_000;
 // Copilot compactions take 30-80s and finish even when slow, so this only
 // reports; it never fails one (a false failure led to a second, manual /compact).
 const COMPACT_SLOW_MS = 90_000;
+// How long a finished history.compact call waits for its compaction_complete event.
+const COMPACT_EVENT_WAIT_MS = 10_000;
 const CONFIG_REFRESH_MS = 15_000;
 const NANO_AIU_PER_USD = 1e11;
+const LIVE_WINDOW_DAYS = 30;
 const HOME = join(homedir(), ".private-ai-harness");
-const LOG_FILE = join(HOME, "keepalive.jsonl");
+const LOG_DIR = join(HOME, "keepalive");
+const LEGACY_LOG_FILE = join(HOME, "keepalive.jsonl");
 const CONFIG_FILE = join(HOME, "keepalive.json");
 const OFF_DIR = join(HOME, "keepalive-off");
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -274,7 +292,9 @@ export function returnRecord({ away, usage, prices }) {
 //               cost plus the stop rule's own compactions.
 //   control:    saved = rebuilds paid on attributed cold returns the shadow run had
 //               not given up on; spent = estimated shadow keepalive cost. A projection.
-// Sessions without an arm (older extension) or with a test TTL are left out.
+// Sessions without an arm (older extension) or with a test TTL are left out. A
+// session with no "joined" event among those given (it aged out of a window)
+// takes its arm from the first event that carries one.
 export function summarize(events) {
   const sessions = new Map();
   for (const e of events) {
@@ -285,8 +305,9 @@ export function summarize(events) {
   const arms = {};
   for (const [id, es] of sessions) {
     const joined = es.find((e) => e.kind === "joined");
-    if (!ARMS.includes(joined?.arm) || joined.ttlSeconds) continue;
-    const a = (arms[joined.arm] ??= {
+    const arm = joined ? joined.arm : es.find((e) => ARMS.includes(e.arm))?.arm;
+    if (!ARMS.includes(arm) || joined?.ttlSeconds) continue;
+    const a = (arms[arm] ??= {
       sessions: 0, from: null, to: null, returns: 0, warm: 0, cold: 0, keepalives: 0,
       attributed: 0, attributedMisses: 0, savedUsd: 0, spentUsd: 0, compactionUsd: 0, coldRebuildUsd: 0, models: {},
     });
@@ -311,7 +332,7 @@ export function summarize(events) {
       if (e.warm === true) a.warm += 1;
       if (e.warm === false) { a.cold += 1; a.coldRebuildUsd += e.rebuildUsd ?? 0; }
       if (!(e.keepalives > 0) || e.warm == null) continue;
-      const saved = joined.arm === "challenger" ? (e.warm ? e.avoidedUsd : null) : (!e.warm && !e.stopped ? e.rebuildUsd : null);
+      const saved = arm === "challenger" ? (e.warm ? e.avoidedUsd : null) : (!e.warm && !e.stopped ? e.rebuildUsd : null);
       if (saved == null) { a.attributedMisses += 1; continue; }
       a.attributed += 1;
       a.savedUsd += saved;
@@ -326,10 +347,67 @@ export function summarize(events) {
   return arms;
 }
 
+// ── Commands and reports (pure; covered by --selftest) ───────────────────────
+
+const money = (x) => (x == null ? "n/a" : `$${x.toFixed(2)}`);
+
+// Human-readable lines for summarize() output, shared by --report and /break:savings.
+export function formatArms(arms) {
+  return Object.entries(arms).flatMap(([name, a]) => [
+    `${name}${name === "control" ? " (projected: what keepalives would have done)" : ""}: ` +
+      `${a.sessions} sessions, ${a.from?.slice(0, 10)} → ${a.to?.slice(0, 10)}`,
+    `  returns ${a.returns}: ${a.warm} warm, ${a.cold} cold; cold rebuilds paid ${money(a.coldRebuildUsd)}`,
+    `  keepalives ${a.keepalives}, spent ${money(a.spentUsd)} (compactions ${money(a.compactionUsd)}); ` +
+      `returns kept warm ${a.attributed}, keepalive runs without a saving ${a.attributedMisses}`,
+    `  saved ${money(a.savedUsd)}, net ${money(a.netUsd)}, net per week ${money(a.netUsdPerWeek)}`,
+  ]);
+}
+
+// /break:savings text for the events of one window.
+export function savingsMessage(events, { fromMs, toMs, windowDays }) {
+  const arms = summarize(events);
+  const span = `${new Date(fromMs).toISOString().slice(0, 10)} → ${new Date(toMs).toISOString().slice(0, 10)}`;
+  const head = `savings, last ${windowDays} days (${span}):`;
+  if (!Object.keys(arms).length) return `${head} no measured sessions yet.`;
+  const net = arms.challenger ? ` Net ${money(arms.challenger.netUsd)} from keepalives.` : "";
+  return [`${head}${net}`, ...formatArms(arms)].join("\n");
+}
+
+// Flags from a slash command's raw argument string, plus anything unrecognised.
+export function parseFlags(args, known) {
+  const words = String(args ?? "").trim().split(/\s+/).filter(Boolean);
+  return { flags: new Set(words.filter((w) => known.includes(w))), unknown: words.filter((w) => !known.includes(w)) };
+}
+
+const describeSection = (label, s) =>
+  `${label}: ${formatBytes(s.bytes)}, ${s.events} events in ${s.files} day files${s.from ? ` (${s.from} → ${s.to})` : ""}`;
+
+// /break:cleanup text: disk use before erasing, or what --confirm freed.
+export function cleanupMessage({ usage, freed = null, busy = false }) {
+  const total = usage.live.bytes + usage.archive.bytes;
+  const lines = [
+    `event log uses ${formatBytes(total)}:`,
+    `  ${describeSection(`live window (last ${usage.windowDays} days, kept)`, usage.live)}`,
+    `  ${describeSection("archive (older)", usage.archive)}`,
+  ];
+  if (busy) lines.push("another session is rotating the log; nothing erased. Try again in a moment.");
+  else if (freed) lines.push(`erased the archive: freed ${formatBytes(freed.bytes)} (${freed.events} events, ${freed.files} day files).`);
+  else if (usage.archive.files === 0) lines.push("the archive is empty; nothing to erase.");
+  else lines.push(`run /break:cleanup --confirm to erase the archive (${formatBytes(usage.archive.bytes)}). This cannot be undone.`);
+  return lines.join("\n");
+}
+
+// Whether a process command name (ps -o comm=) is Copilot CLI, so /break:exit
+// never signals anything else.
+export function isCopilotCommand(comm) {
+  return /^copilot(\.exe)?$/i.test(basename(String(comm ?? "").trim()));
+}
+
 // ── Runtime ───────────────────────────────────────────────────────────────────
 
 const usd = (x) => (x == null ? "?" : `$${x.toFixed(3)}`);
 const readText = (path) => { try { return readFileSync(path, "utf8"); } catch { return null; } };
+const openStore = () => openEventLog({ dir: LOG_DIR, windowDays: LIVE_WINDOW_DAYS, legacyFile: LEGACY_LOG_FILE });
 
 function beep() {
   try {
@@ -341,15 +419,19 @@ function beep() {
   } catch { /* sound is best-effort */ }
 }
 
+// Asks the parent Copilot CLI to exit. SIGTERM runs its graceful shutdown, which
+// persists the session. Throws when the parent is not Copilot CLI.
+function terminateCopilot() {
+  const comm = execFileSync("ps", ["-o", "comm=", "-p", String(process.ppid)], { encoding: "utf8" });
+  if (!isCopilotCommand(comm)) throw new Error(`parent process ${process.ppid} is "${comm.trim()}", not Copilot CLI`);
+  process.kill(process.ppid, "SIGTERM");
+}
+
 async function main() {
   const joinSession = await loadJoinSession();
+  const store = openStore();
   let sessionId = null;
-  const log = (entry) => {
-    try {
-      mkdirSync(HOME, { recursive: true });
-      appendFileSync(LOG_FILE, JSON.stringify({ at: new Date().toISOString(), session: sessionId, ...entry }) + "\n");
-    } catch { /* logging is best-effort */ }
-  };
+  const log = (entry) => store.append({ session: sessionId, ...entry });
 
   let config = loadConfig(process.env, readText(CONFIG_FILE));
   let configReadAt = Date.now();
@@ -366,7 +448,7 @@ async function main() {
   const arm = assigned.arm;
   const shadow = arm === "control";
   const st = {
-    expiresAtMs: null, handledExpiryMs: null, betweenTurns: false, lastTurnEnd: 0,
+    expiresAtMs: null, handledExpiryMs: null, betweenTurns: false, turnActive: false, lastTurnEnd: 0,
     realExpiresAtMs: null, ttlMs: null, model: null, away: null, stopped: false, compactedAway: false,
     context: 0, prices: { read: null, write: null, input: null, output: null },
     spent: 0, count: 0, inKeepalive: false, keepaliveTurnUsd: 0, breakId: null, breakStartedAt: 0,
@@ -374,9 +456,10 @@ async function main() {
     compactReason: null,
   };
   let session;
+  const compactions = new EventEmitter();
   const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
-  const note = (message, level = "info") => { session.log(`keepalive: ${message}`, { level }).catch(() => {}); };
+  const note = (message, level = "info") => session.log(`keepalive: ${message}`, { level }).catch(() => {});
 
   // A break is one away period: the main agent idle after real work, until the
   // next non-keepalive turn starts. Its decision event says which arm ran and why.
@@ -390,13 +473,17 @@ async function main() {
     });
   }
 
-  function compact(reason) {
+  // Resolves { outcome: "compacted" | "nothing" | "failed", summary } only once the
+  // compaction has completed: history.compact returned and, when it removed
+  // anything, Copilot emitted session.compaction_complete.
+  async function compact(reason) {
     const api = session.rpc?.history;
     const fail = (detail) => {
       st.compactReason = null;
       log({ kind: "compact-failed", reason, detail, cliVersion });
       note(`automatic compaction failed (${detail}) on Copilot CLI ${cliVersion}. Run /compact yourself.`, "warning");
       beep();
+      return { outcome: "failed", summary: `compaction failed (${detail}).` };
     };
     if (typeof api?.compact !== "function") return fail("history.compact is not available");
     st.compacting = true;
@@ -405,20 +492,65 @@ async function main() {
       log({ kind: "compact-slow", reason, afterSeconds: COMPACT_SLOW_MS / 1000 });
       note(`compaction still running after ${COMPACT_SLOW_MS / 1000}s; waiting for Copilot to finish it.`);
     }, COMPACT_SLOW_MS);
-    api.compact({ customInstructions: COMPACT_INSTRUCTIONS, trigger: "manual" })
-      .then((res) => {
-        const outcome = compactOutcome(res);
-        if (outcome === "failed") {
-          const { success, aborted, cancelled, tokensRemoved } = res ?? {};
-          return fail(`unexpected result ${JSON.stringify({ success, aborted, cancelled, tokensRemoved })}`);
-        }
-        st.changedSinceCompact = false;
-        log({ kind: outcome === "compacted" ? "compacted" : "compact-nothing", reason, tokensRemoved: res.tokensRemoved, messagesRemoved: res.messagesRemoved, cliVersion });
-        note(outcome === "compacted"
-          ? `compacted (${reason}); ${res.tokensRemoved} tokens removed. Keepalives resume after your next message.`
-          : `nothing to compact (${reason}). Keepalives resume after your next message.`);
-      }, (err) => fail(String(err?.message ?? err)))
-      .finally(() => { clearTimeout(slow); st.compacting = false; });
+    const stopListening = new AbortController();
+    const completed = once(compactions, "complete", { signal: stopListening.signal }).catch(() => {});
+    try {
+      const res = await api.compact({ customInstructions: COMPACT_INSTRUCTIONS, trigger: "manual" });
+      const outcome = compactOutcome(res);
+      if (outcome === "failed") {
+        const { success, aborted, cancelled, tokensRemoved } = res ?? {};
+        return fail(`unexpected result ${JSON.stringify({ success, aborted, cancelled, tokensRemoved })}`);
+      }
+      if (outcome === "compacted") await Promise.race([completed, sleep(COMPACT_EVENT_WAIT_MS)]);
+      st.changedSinceCompact = false;
+      log({ kind: outcome === "compacted" ? "compacted" : "compact-nothing", reason, tokensRemoved: res.tokensRemoved, messagesRemoved: res.messagesRemoved, cliVersion });
+      return {
+        outcome,
+        summary: outcome === "compacted" ? `compacted (${reason}); ${res.tokensRemoved} tokens removed.` : `nothing to compact (${reason}).`,
+      };
+    } catch (err) {
+      return fail(String(err?.message ?? err));
+    } finally {
+      clearTimeout(slow);
+      stopListening.abort();
+      st.compacting = false;
+    }
+  }
+
+  function skipCompaction(reason) {
+    log({ kind: "compact-skipped", reason });
+    return { outcome: "skipped", summary: `nothing new since the last compaction, so none ran (${reason}).` };
+  }
+
+  // Compaction runs from tick() once the main agent is idle; then after(outcome, summary).
+  const requestCompaction = (reason, after) => { st.pendingCompact = { reason, after }; };
+
+  const resumeAfterCompaction = (outcome, summary) => {
+    if (outcome !== "failed") note(`${summary} Keepalives resume after your next message.`);
+  };
+
+  async function exitAfterCompaction(outcome, summary) {
+    if (outcome === "failed") {
+      log({ kind: "exit-cancelled", outcome });
+      return note("/break:exit: compaction did not complete, so Copilot CLI stays open. Run /compact, then exit.", "warning");
+    }
+    log({ kind: "exit", outcome });
+    await note(`${summary} Exiting Copilot CLI.`);
+    try {
+      terminateCopilot();
+    } catch (err) {
+      const detail = String(err?.message ?? err);
+      log({ kind: "exit-failed", detail });
+      note(`compaction is done but exiting failed (${detail}). Exit with /exit.`, "warning");
+    }
+  }
+
+  // /break:long and /break:exit: pause keepalives, compact when idle, then `after`.
+  function breakAndCompact(command, after, then = "") {
+    st.paused = true;
+    requestCompaction(command, after);
+    log({ kind: command.replace(":", "-") });
+    note(`/${command} received; ${st.turnActive ? "compaction will run when the current turn ends" : "compacting now"}${then}.`);
   }
 
   function onEvent(e) {
@@ -433,6 +565,7 @@ async function main() {
         st.compacting = false;
         log({ kind: "compaction", reason: st.compactReason, arm, breakId: st.breakId, ...compactionRecord(d) });
         st.compactReason = null;
+        compactions.emit("complete", d);
         if (d.success === true && st.betweenTurns) st.compactedAway = true;
         if (pausesAfterCompaction({ type: e.type, data: d }) && !st.paused) {
           st.paused = true;
@@ -442,10 +575,12 @@ async function main() {
         break;
       case "assistant.turn_start":
         st.betweenTurns = false;
+        st.turnActive = true;
         if (!st.inKeepalive) st.breakId = null;
         break;
       case "assistant.turn_end":
         st.betweenTurns = true;
+        st.turnActive = false;
         st.lastTurnEnd = Date.now();
         break;
       case "assistant.usage": {
@@ -496,12 +631,12 @@ async function main() {
     }
     if (st.compacting) return;
     if (st.betweenTurns && st.lastTurnEnd > 0 && now - st.lastTurnEnd >= MIN_QUIET_MS) openBreak();
-    if (st.pendingCompact && st.betweenTurns) {
-      const reason = st.pendingCompact;
+    if (st.pendingCompact && !st.turnActive) {
+      const { reason, after } = st.pendingCompact;
       st.pendingCompact = null;
-      if (st.changedSinceCompact) return compact(reason);
-      log({ kind: "compact-skipped", reason });
-      note(`nothing new since the last compaction, so none ran (${reason}). Keepalives resume after your next message.`);
+      const done = st.changedSinceCompact ? compact(reason) : Promise.resolve(skipCompaction(reason));
+      done.then(({ outcome, summary }) => after(outcome, summary))
+        .catch((err) => log({ kind: "tick-error", detail: String(err?.message ?? err) }));
       return;
     }
     const limit = stopLimitUsd({ context: st.context, prices: st.prices, capUsd: config.capUsd });
@@ -529,7 +664,7 @@ async function main() {
         if (st.count > 0) note(`control arm: would stop after ${st.count} keepalive(s) at ~${usd(st.spent)}. Nothing sent.`);
       } else if (st.count > 0) {
         note(`stopping after ${st.count} keepalive(s): ${usd(st.spent)} spent, next ${usd(next)} would pass ${usd(limit)}. Compacting.`);
-        st.pendingCompact = LIMIT_COMPACT_REASON;
+        requestCompaction(LIMIT_COMPACT_REASON, resumeAfterCompaction);
       }
       return;
     }
@@ -564,6 +699,37 @@ async function main() {
     return { modifiedArgs: r.args };
   }
 
+  function showSavings() {
+    const toMs = Date.now();
+    const fromMs = toMs - LIVE_WINDOW_DAYS * DAY_MS;
+    store.rotate();
+    note(savingsMessage(store.read({ sinceMs: fromMs, archive: false }), { fromMs, toMs, windowDays: LIVE_WINDOW_DAYS }));
+    log({ kind: "break-savings" });
+  }
+
+  function cleanup({ args }) {
+    const { flags, unknown } = parseFlags(args, ["--confirm"]);
+    if (unknown.length) return note(`/break:cleanup: unknown argument "${unknown.join(" ")}". Usage: /break:cleanup [--confirm]`, "warning");
+    store.rotate();
+    const usage = store.usage();
+    if (!flags.has("--confirm")) {
+      log({ kind: "break-cleanup", confirmed: false });
+      return note(cleanupMessage({ usage }));
+    }
+    const { busy, value: freed = null } = store.clearArchive();
+    log({ kind: "break-cleanup", confirmed: true, busy, freed });
+    note(cleanupMessage({ usage, freed, busy }));
+  }
+
+  // Command errors land in the log and the timeline instead of failing silently.
+  const guarded = (name, handler) => async (ctx) => {
+    try { await handler(ctx); } catch (err) {
+      const detail = String(err?.message ?? err);
+      log({ kind: "command-error", command: name, detail });
+      note(`/${name} failed: ${detail}`, "warning");
+    }
+  };
+
   session = await joinSession({
     hooks: {
       onPreToolUse: (input) => {
@@ -574,12 +740,12 @@ async function main() {
       {
         name: "break:long",
         description: "Compact now and pause cache keepalives until your next message",
-        handler: () => {
-          st.paused = true;
-          st.pendingCompact = "break:long";
-          log({ kind: "break-long" });
-          note(st.betweenTurns ? "/break:long received; compacting now." : "/break:long received; compaction will run when the current turn ends.");
-        },
+        handler: () => breakAndCompact("break:long", resumeAfterCompaction),
+      },
+      {
+        name: "break:exit",
+        description: "Compact now, then exit Copilot CLI once the compaction has completed",
+        handler: () => breakAndCompact("break:exit", exitAfterCompaction, ", then Copilot CLI exits"),
       },
       {
         name: "break:off",
@@ -594,10 +760,22 @@ async function main() {
           note("/break:off received; off for the rest of this session.");
         },
       },
+      {
+        name: "break:savings",
+        description: `Show keepalive savings over the last ${LIVE_WINDOW_DAYS} days`,
+        handler: guarded("break:savings", showSavings),
+      },
+      {
+        name: "break:cleanup",
+        description: "Show the keepalive log's disk use; --confirm erases the archive (events older than 30 days)",
+        handler: guarded("break:cleanup", cleanup),
+      },
     ],
   });
   sessionId = session.sessionId;
   st.off = existsSync(join(OFF_DIR, sessionId));
+  const rotated = store.rotate();
+  if (rotated.value?.archivedDays || rotated.value?.migrated) log({ kind: "log-rotated", ...rotated.value });
   const compactApi = typeof session.rpc?.history?.compact;
   log({
     kind: "joined", cliVersion, version, ...assigned, configVersion: configVersion(config), off: st.off, compactApi,
@@ -605,7 +783,7 @@ async function main() {
   });
   if (shadow) note("control arm: measuring only. No keepalives, wait capping or automatic compaction this session.");
   if (compactApi !== "function") {
-    note(`history.compact is missing on Copilot CLI ${cliVersion}; /break:long and the keepalive limit will ask you to run /compact.`, "warning");
+    note(`history.compact is missing on Copilot CLI ${cliVersion}; /break:long, /break:exit and the keepalive limit will ask you to run /compact.`, "warning");
   }
 
   session.on((e) => { try { onEvent(e); } catch (err) { log({ kind: "event-error", detail: String(err?.message ?? err) }); } });
@@ -819,6 +997,115 @@ function selftest() {
   check("summary: control projects cold rebuilds the shadow run would have kept warm",
     near(sum.control.savedUsd, 0.9) && near(sum.control.spentUsd, 0.16) && sum.control.attributedMisses === 1 && sum.control.cold === 2);
   check("summary: test-TTL and pre-measurement sessions excluded", sum.challenger.sessions === 1 && Object.keys(sum).length === 2);
+  const windowed = summarize([ev("w1", "return", { arm: "challenger", keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.5 })]);
+  check("summary: a session whose joined event aged out takes its arm from its events",
+    windowed.challenger?.sessions === 1 && near(windowed.challenger.savedUsd, 0.5));
+  check("summary: a joined event without an arm still excludes the session",
+    !Object.keys(summarize([ev("p1", "joined", {}), ev("p1", "return", { arm: "challenger", keepalives: 1, warm: true, avoidedUsd: 1 })])).length);
+
+  const span = { fromMs: Date.UTC(2026, 10, 8), toMs: Date.UTC(2026, 11, 8), windowDays: 30 };
+  const savings = savingsMessage([
+    ev("c1", "joined", { arm: "challenger" }),
+    ev("c1", "send", { spent: 0, next: 0.04 }),
+    ev("c1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.9 }),
+  ], span);
+  check("savings: headline net over the window, then per-arm detail",
+    savings.startsWith("savings, last 30 days (2026-11-08 → 2026-12-08): Net $0.86 from keepalives.") &&
+    savings.includes("saved $0.90"));
+  check("savings: empty window says so", savingsMessage([], span).endsWith("no measured sessions yet."));
+
+  const flagsOf = parseFlags("  --confirm  extra ", ["--confirm"]);
+  check("flags: known flags and leftovers split", flagsOf.flags.has("--confirm") && flagsOf.unknown.join() === "extra" &&
+    parseFlags(undefined, ["--confirm"]).flags.size === 0);
+  check("exit: only Copilot CLI is signalled",
+    ["copilot", "/opt/homebrew/bin/copilot\n", "COPILOT.EXE"].every(isCopilotCommand) &&
+    !["node", "bash", "copilot-voice", "", undefined].some(isCopilotCommand));
+  check("bytes: human sizes", formatBytes(512) === "512 B" && formatBytes(1536) === "1.5 KiB" && formatBytes(3 * 1024 ** 2) === "3.0 MiB");
+
+  const section = (files, bytes, events, from = null, to = null) => ({ files, bytes, events, from, to });
+  const usageOf = (archive) => ({ windowDays: 30, live: section(2, 2048, 10, "2026-11-20", "2026-12-08"), archive });
+  const ask = cleanupMessage({ usage: usageOf(section(3, 4096, 12, "2026-09-01", "2026-10-30")) });
+  check("cleanup: shows disk use of both sections and asks for --confirm",
+    ask.startsWith("event log uses 6.0 KiB:") && ask.includes("archive (older): 4.0 KiB, 12 events in 3 day files (2026-09-01 → 2026-10-30)") &&
+    ask.includes("/break:cleanup --confirm") && !ask.includes("erased"));
+  check("cleanup: reports what --confirm freed, or why nothing was",
+    cleanupMessage({ usage: usageOf(section(3, 4096, 12)), freed: section(3, 4096, 12) }).includes("freed 4.0 KiB (12 events, 3 day files)") &&
+    cleanupMessage({ usage: usageOf(section(0, 0, 0)) }).includes("archive is empty") &&
+    cleanupMessage({ usage: usageOf(section(3, 4096, 12)), busy: true }).includes("nothing erased"));
+
+  // Event log store in a scratch directory with a controllable clock.
+  const fixed = createNsClock({ nowMs: () => Date.UTC(2026, 0, 1, 0, 0, 0, 1), hrtime: () => 5n });
+  check("clock: ns since 2026-01-01, strictly increasing within a millisecond",
+    fixed() === 1_000_005n && fixed() === 1_000_006n && fixed() === 1_000_007n);
+  const lateNs = msToNs(Date.UTC(2026, 11, 8));
+  check("clock: December values pass Number's exact range, so ns is a string",
+    lateNs > BigInt(Number.MAX_SAFE_INTEGER) && nsToMs(lateNs) === Date.UTC(2026, 11, 8) &&
+    eventNs({ at: "2026-12-08T00:00:00.000Z" }) === lateNs && eventNs({ ns: "42" }) === 42n && eventNs({}) === null);
+
+  const scratch = mkdtempSync(join(tmpdir(), "keepalive-selftest-"));
+  try {
+    const today = Date.UTC(2026, 11, 8, 12);
+    const daysAgo = (n) => today - n * DAY_MS;
+    let fakeNow = today;
+    const legacyFile = join(scratch, "legacy.jsonl");
+    writeFileSync(legacyFile, [
+      JSON.stringify({ at: "marker", kind: "m0" }),
+      JSON.stringify({ at: new Date(daysAgo(35)).toISOString(), session: "old", kind: "joined" }),
+      "not json",
+      JSON.stringify({ at: "marker", kind: "m1" }),
+      JSON.stringify({ at: new Date(daysAgo(2)).toISOString(), session: "old", kind: "send" }),
+    ].join("\n") + "\n");
+    const dir = join(scratch, "log");
+    const store = openEventLog({ dir, windowDays: 30, legacyFile, clock: createNsClock({ nowMs: () => fakeNow }), nowMs: () => fakeNow });
+    const appendAt = (ms, kind) => { fakeNow = ms; const e = store.append({ session: "s", kind }); fakeNow = today; return e; };
+    const first = appendAt(daysAgo(40), "a40");
+    appendAt(daysAgo(31.6), "a31");
+    appendAt(daysAgo(29), "a29");
+    appendAt(today, "a0");
+    check("store: appended events lead with ns and at, filed by UTC day",
+      Object.keys(first).slice(0, 3).join() === "ns,at,session" && typeof first.ns === "string" &&
+      existsSync(join(store.liveDir, `${new Date(daysAgo(40)).toISOString().slice(0, 10)}.jsonl`)));
+    // A closed live day written out of order, as an old session's late append could leave it.
+    const day29 = join(store.liveDir, `${new Date(daysAgo(29)).toISOString().slice(0, 10)}.jsonl`);
+    writeFileSync(day29, readFileSync(day29, "utf8") + JSON.stringify({ ns: msToNs(daysAgo(29.4)).toString(), kind: "late" }) + "\n");
+
+    const rotated = store.rotate();
+    const kinds = (events) => events.map((e) => e.kind).join();
+    const day35 = parseEvents(readFileSync(join(store.archiveDir, `${new Date(daysAgo(35)).toISOString().slice(0, 10)}.jsonl`), "utf8"));
+    check("rotate: days older than the window move to the archive; legacy log folded in and removed",
+      !rotated.busy && rotated.value.archivedDays === 3 && rotated.value.migrated === 4 && !existsSync(legacyFile) &&
+      kinds(day35) === "m0,joined,m1");
+    check("migrate: undated markers keep their place and their text",
+      day35[0].ns === day35[1].ns && day35[2].ns === day35[1].ns && day35[0].atText === "marker" && day35[1].atText === undefined);
+    check("rotate: live keeps the window, closed days sorted",
+      kinds(store.read({ archive: false })) === "late,a29,send,a0" &&
+      readFileSync(day29, "utf8").indexOf('"late"') < readFileSync(day29, "utf8").indexOf('"a29"'));
+    check("read: archive and live merged in ns order; sinceMs trims to the window",
+      kinds(store.read()) === "a40,m0,joined,m1,a31,late,a29,send,a0" &&
+      kinds(store.read({ sinceMs: daysAgo(30), archive: false })) === "late,a29,send,a0");
+    check("rotate: idempotent", store.rotate().value.archivedDays === 0);
+
+    // A crash after the archive write but before the live delete leaves a copy behind.
+    const day40 = `${new Date(daysAgo(40)).toISOString().slice(0, 10)}.jsonl`;
+    writeFileSync(join(store.liveDir, day40), readFileSync(join(store.archiveDir, day40), "utf8"));
+    store.rotate();
+    check("rotate: re-archiving a day never duplicates its events", kinds(store.read()).split(",").filter((k) => k === "a40").length === 1);
+
+    mkdirSync(join(dir, ".lock"));
+    check("lock: a held lock makes rotate and cleanup report busy, erasing nothing",
+      store.rotate().busy === true && store.clearArchive().busy === true && store.usage().archive.files === 3);
+    rmSync(join(dir, ".lock"), { recursive: true });
+
+    const before = store.usage();
+    const freed = store.clearArchive();
+    check("usage: counts files, events and bytes per section",
+      before.archive.files === 3 && before.archive.events === 5 && before.archive.bytes > 0 && before.live.events === 4);
+    check("cleanup: erases the archive only and reports what it freed",
+      !freed.busy && freed.value.bytes === before.archive.bytes && freed.value.events === 5 &&
+      store.usage().archive.files === 0 && kinds(store.read()) === "late,a29,send,a0");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 
   if (failures.length) {
     console.error(`keepalive selftest: ${failures.length}/${total} failed\n- ${failures.join("\n- ")}`);
@@ -828,22 +1115,30 @@ function selftest() {
   return 0;
 }
 
-function report(args) {
-  const path = args.find((a) => !a.startsWith("--")) ?? LOG_FILE;
-  const text = readText(path);
-  if (text == null) { console.error(`keepalive report: cannot read ${path}`); return 1; }
-  const events = text.split("\n").flatMap((line) => { try { return line ? [JSON.parse(line)] : []; } catch { return []; } });
-  const arms = summarize(events);
-  if (args.includes("--json")) { console.log(JSON.stringify(arms, null, 2)); return 0; }
-  if (!Object.keys(arms).length) { console.log(`keepalive report: no measured sessions in ${path} yet.`); return 0; }
-  const money = (x) => (x == null ? "n/a" : `$${x.toFixed(2)}`);
-  for (const [name, a] of Object.entries(arms)) {
-    const projected = name === "control" ? " (projected: what keepalives would have done)" : "";
-    console.log(`${name}${projected}: ${a.sessions} sessions, ${a.from?.slice(0, 10)} → ${a.to?.slice(0, 10)}`);
-    console.log(`  returns ${a.returns}: ${a.warm} warm, ${a.cold} cold; cold rebuilds paid ${money(a.coldRebuildUsd)}`);
-    console.log(`  keepalives ${a.keepalives}, spent ${money(a.spentUsd)} (compactions ${money(a.compactionUsd)}); returns kept warm ${a.attributed}, keepalive runs without a saving ${a.attributedMisses}`);
-    console.log(`  saved ${money(a.savedUsd)}, net ${money(a.netUsd)}, net per week ${money(a.netUsdPerWeek)}`);
+// --report [--json] [--days N] [log file]: the full store (archive + live) by
+// default, or one JSONL file such as the old single-file log.
+function report(argv) {
+  let opts;
+  try {
+    opts = parseArgs({ args: argv, options: { json: { type: "boolean" }, days: { type: "string" } }, allowPositionals: true });
+  } catch (err) { console.error(`keepalive report: ${err.message}`); return 1; }
+  const { values, positionals: [path] } = opts;
+  const days = values.days == null ? null : Number(values.days);
+  if (days != null && !(days > 0)) { console.error(`keepalive report: --days must be a positive number`); return 1; }
+  const sinceMs = days == null ? null : Date.now() - days * DAY_MS;
+  let events;
+  if (path) {
+    const text = readText(path);
+    if (text == null) { console.error(`keepalive report: cannot read ${path}`); return 1; }
+    events = parseEvents(text).filter((e) => sinceMs == null || nsToMs(eventNs(e)) >= sinceMs);
+  } else {
+    events = openStore().read({ sinceMs });
   }
+  const arms = summarize(events);
+  const source = path ?? LOG_DIR;
+  if (values.json) { console.log(JSON.stringify(arms, null, 2)); return 0; }
+  if (!Object.keys(arms).length) { console.log(`keepalive report: no measured sessions in ${source} yet.`); return 0; }
+  console.log(formatArms(arms).join("\n"));
   return 0;
 }
 

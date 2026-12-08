@@ -173,9 +173,18 @@ warm automatically while you are away:
   under 10 minutes left. The shell keeps running; each poll is a cache read
   instead of a rebuild. GPT's 30-minute cache is never capped.
 - **`/break:long`:** compact now; keepalives pause until you type again.
+- **`/break:exit`:** compact now and, only once that compaction has completed,
+  exit Copilot CLI (a graceful shutdown that saves the session). If the
+  compaction fails, Copilot stays open. Typed mid-turn, it waits for the turn
+  to end.
 - **`/compact`:** a successful manual compaction pauses keepalives the same
   way; automatic compactions don't.
 - **`/break:off`:** no keepalives or wait capping for the rest of the session.
+- **`/break:savings`:** what keepalives saved over the last 30 days (the live
+  window), per arm, in the timeline.
+- **`/break:cleanup`:** show how much disk the event log uses (live window and
+  archive). `/break:cleanup --confirm` erases the archive; the live window is
+  kept.
 
 Copilot loads plugin extensions from this checkout, so there is no install step.
 Compaction is skipped when only keepalives ran since the last one (including
@@ -187,7 +196,14 @@ Disable with `PRIVATE_AI_HARNESS_KEEPALIVE=off`. Tune with
 `~/.private-ai-harness/keepalive.json` (`{"capUsd": 1, "leadSeconds": 30}`).
 To test on short windows, `_TTL_SECONDS` / `"ttlSeconds": 60` shortens the
 cache lifetime the extension assumes (it never lengthens it).
-Log: `~/.private-ai-harness/keepalive.jsonl`. Selftest:
+Log: `~/.private-ai-harness/keepalive/`, one JSONL file per UTC day, written by
+the shared store in `extensions/lib/event-log.mjs`. Every event carries `ns`,
+nanoseconds since 2026-01-01T00:00:00Z (a decimal string), and `at`. `live/`
+holds the last 30 days; older days move to `archive/` in `ns` order when a
+session starts or a `/break:` command reads the log. The archive keeps the full
+history until `/break:cleanup --confirm`. The old single-file log
+`~/.private-ai-harness/keepalive.jsonl` is folded in once, without loss.
+Selftest:
 `node extensions/private-ai-harness-keepalive/extension.mjs --selftest`.
 
 **Measuring savings.** Each away period opens with a `break` event: a
@@ -210,8 +226,9 @@ set per user with `PRIVATE_AI_HARNESS_KEEPALIVE_ARM` or `"arm"` in
 - **`random`**: a coin flipped when the session joins picks one of the two;
   the coin is logged.
 
-`node extensions/private-ai-harness-keepalive/extension.mjs --report [--json]`
-summarizes each arm. Challenger: rebuilds avoided on warm returns that a
+`node extensions/private-ai-harness-keepalive/extension.mjs --report [--json] [--days N] [file]`
+summarizes each arm over the whole log (`--days 30` matches `/break:savings`;
+a file argument reads one JSONL file instead). Challenger: rebuilds avoided on warm returns that a
 keepalive kept warm, minus real keepalive spend and the cost of the
 compactions the stop rule ran. Control: rebuilds paid on
 cold returns that the shadow run would have kept warm, minus its estimated
