@@ -360,12 +360,14 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // "word:" (rendered as a link); arithmetic signs go in the value column.
 export function alignRows(rows, indent = "  ") {
   const present = rows.filter(Boolean);
-  const labelWidth = Math.max(...present.map(([label]) => label.length));
-  const valueWidth = Math.max(...present.map(([, value]) => value.length));
+  const columns = Math.max(...present.map((row) => row.length));
+  const widths = Array.from({ length: columns - 1 }, (_, i) => Math.max(...present.map((row) => String(row[i] ?? "").length)));
   return rows.map((row) => {
     if (!row) return "";
-    const [label, value, how] = row;
-    return `${indent}${label.padEnd(labelWidth)}  ${value.padStart(valueWidth)}${how ? `    ${how}` : ""}`;
+    // First column left-aligned, middle columns right-aligned, the last free text.
+    const cells = widths.map((width, i) => (i === 0 ? String(row[i] ?? "").padEnd(width) : String(row[i] ?? "").padStart(width)));
+    const note = row[columns - 1];
+    return `${indent}${cells.join("  ")}${note ? `    ${note}` : ""}`;
   });
 }
 
@@ -426,22 +428,26 @@ export function parseFlags(args, known) {
   return { flags: new Set(words.filter((w) => known.includes(w))), unknown: words.filter((w) => !known.includes(w)) };
 }
 
-const describeSection = (label, s) =>
-  `${label}: ${formatBytes(s.bytes)}, ${s.events} events in ${s.files} day files${s.from ? ` (${s.from} → ${s.to})` : ""}`;
+const count = (n) => n.toLocaleString("en-US");
+const range = (s) => (s.from ? `${s.from} → ${s.to}` : "empty");
 
-// /break:cleanup text: disk use before erasing, or what --confirm freed.
-export function cleanupMessage({ usage, freed = null, busy = false }) {
-  const total = usage.live.bytes + usage.archive.bytes;
-  const lines = [
-    `event log uses ${formatBytes(total)}:`,
-    `  ${describeSection(`live window (last ${usage.windowDays} days, kept)`, usage.live)}`,
-    `  ${describeSection("archive (older)", usage.archive)}`,
-  ];
-  if (busy) lines.push("another session is rotating the log; nothing erased. Try again in a moment.");
-  else if (freed) lines.push(`erased the archive: freed ${formatBytes(freed.bytes)} (${freed.events} events, ${freed.files} day files).`);
-  else if (usage.archive.files === 0) lines.push("the archive is empty; nothing to erase.");
-  else lines.push(`run /break:cleanup --confirm to erase the archive (${formatBytes(usage.archive.bytes)}). This cannot be undone.`);
-  return lines.join("\n");
+// /break:cleanup text: a table of disk use per section, then what to do next or,
+// after --confirm, what was freed. `where` names the log directory.
+export function cleanupMessage({ usage, freed = null, busy = false, where = "" }) {
+  const { live, archive, windowDays } = usage;
+  const row = (label, s, note) => [label, formatBytes(s.bytes), `${count(s.events)} events`, plural(s.files, "day"), note];
+  const table = alignRows([
+    row("Live window", live, `${range(live)} · last ${windowDays} days, always kept`),
+    row("Archive", archive, `${range(archive)} · older than ${windowDays} days`),
+    row("Total", { bytes: live.bytes + archive.bytes, events: live.events + archive.events, files: live.files + archive.files }, ""),
+  ]);
+  let next;
+  if (busy) next = "Another session is rotating the log, so nothing was erased. Try again in a moment.";
+  else if (freed) next = `Erased the archive and freed ${formatBytes(freed.bytes)}: ${count(freed.events)} events from ${plural(freed.files, "day")} (${range(freed)}).`;
+  else if (archive.files === 0) next = "The archive is empty, so there is nothing to erase.";
+  else next = `To erase the archive (${formatBytes(archive.bytes)}, ${count(archive.events)} events), run \`/break:cleanup --confirm\`. ` +
+    "This cannot be undone; the live window is kept.";
+  return [`event log on disk${where ? ` · ${where}` : ""}`, "", ...table, "", next].join("\n");
 }
 
 // Whether a process command name (ps -o comm=) is Copilot CLI, so /break:exit
@@ -758,14 +764,14 @@ async function main() {
     const { flags, unknown } = parseFlags(args, ["--confirm"]);
     if (unknown.length) return note(`/break:cleanup: unknown argument "${unknown.join(" ")}". Usage: /break:cleanup [--confirm]`, "warning");
     store.rotate();
-    const usage = store.usage();
+    const where = LOG_DIR.replace(homedir(), "~");
     if (!flags.has("--confirm")) {
       log({ kind: "break-cleanup", confirmed: false });
-      return note(cleanupMessage({ usage }));
+      return note(cleanupMessage({ usage: store.usage(), where }));
     }
     const { busy, value: freed = null } = store.clearArchive();
     log({ kind: "break-cleanup", confirmed: true, busy, freed });
-    note(cleanupMessage({ usage, freed, busy }));
+    note(cleanupMessage({ usage: store.usage(), freed, busy, where }));
   }
 
   // Command errors land in the log and the timeline instead of failing silently.
@@ -1082,14 +1088,22 @@ function selftest() {
 
   const section = (files, bytes, events, from = null, to = null) => ({ files, bytes, events, from, to });
   const usageOf = (archive) => ({ windowDays: 30, live: section(2, 2048, 10, "2026-11-20", "2026-12-08"), archive });
-  const ask = cleanupMessage({ usage: usageOf(section(3, 4096, 12, "2026-09-01", "2026-10-30")) });
-  check("cleanup: shows disk use of both sections and asks for --confirm",
-    ask.startsWith("event log uses 6.0 KiB:") && ask.includes("archive (older): 4.0 KiB, 12 events in 3 day files (2026-09-01 → 2026-10-30)") &&
-    ask.includes("/break:cleanup --confirm") && !ask.includes("erased"));
+  const ask = cleanupMessage({ usage: usageOf(section(3, 4096, 1200, "2026-09-01", "2026-10-30")), where: "~/log" });
+  const askLines = ask.split("\n");
+  check("cleanup: title, blank line, aligned table with a total, blank line, next step",
+    askLines[0] === "event log on disk · ~/log" && askLines[1] === "" && askLines[5] === "" &&
+    /^  Live window {2,}2\.0 KiB {2,}10 events {2,}2 days {4}2026-11-20 → 2026-12-08 · last 30 days, always kept$/.test(askLines[2]) &&
+    /^  Archive {2,}4\.0 KiB {2,}1,200 events {2,}3 days {4}2026-09-01 → 2026-10-30 · older than 30 days$/.test(askLines[3]) &&
+    /^  Total {2,}6\.0 KiB {2,}1,210 events {2,}5 days$/.test(askLines[4]) &&
+    new Set(askLines.slice(2, 5).map((l) => l.indexOf("KiB"))).size === 1 &&
+    askLines[6] === "To erase the archive (4.0 KiB, 1,200 events), run `/break:cleanup --confirm`. This cannot be undone; the live window is kept.");
   check("cleanup: reports what --confirm freed, or why nothing was",
-    cleanupMessage({ usage: usageOf(section(3, 4096, 12)), freed: section(3, 4096, 12) }).includes("freed 4.0 KiB (12 events, 3 day files)") &&
-    cleanupMessage({ usage: usageOf(section(0, 0, 0)) }).includes("archive is empty") &&
-    cleanupMessage({ usage: usageOf(section(3, 4096, 12)), busy: true }).includes("nothing erased"));
+    cleanupMessage({ usage: usageOf(section(0, 0, 0)), freed: section(3, 4096, 12, "2026-09-01", "2026-10-30") })
+      .endsWith("Erased the archive and freed 4.0 KiB: 12 events from 3 days (2026-09-01 → 2026-10-30).") &&
+    cleanupMessage({ usage: usageOf(section(0, 0, 0)) }).includes("Archive  ") &&
+    cleanupMessage({ usage: usageOf(section(0, 0, 0)) }).endsWith("The archive is empty, so there is nothing to erase.") &&
+    cleanupMessage({ usage: usageOf(section(1, 1, 1, "2026-09-01", "2026-09-01")), busy: true }).includes("nothing was erased") &&
+    ask.split("\n").every((l) => !/^ {4}|^\s*[-+*] |^\w+:/.test(l)));
 
   // Event log store in a scratch directory with a controllable clock.
   const fixed = createNsClock({ nowMs: () => Date.UTC(2026, 0, 1, 0, 0, 0, 1), hrtime: () => 5n });

@@ -1,6 +1,6 @@
 {
   "name": "private-ai-harness",
-  "version": "8.2.1",
+  "version": "8.2.2",
   "description": "Personal AI engineering harness with structured planning, implementation, testing, debugging, review, and delivery workflows",
   "author": {
     "name": "CagesThrottleUs"
