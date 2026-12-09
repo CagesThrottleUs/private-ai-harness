@@ -7,12 +7,13 @@
 //
 // Modules (under ../lib/keepalive/, never started as extensions on their own):
 //   constants.mjs  paths, defaults, timing constants, replay event list
-//   policy.mjs     pure pricing (5m, 1h, implicit), model/HydraFusion tracking,
-//                  ski-rental decision, wait capping, config, compaction predicates
+//   pricing.mjs    pure Copilot pricing API (tokenDetails/totalNanoAiu, 5m/1h/implicit) & savings math
+//   policy.mjs     model/HydraFusion tracking, ski-rental decision, wait capping, config, record builders
 //   state.mjs      atomic per-session state persistence across extension reloads
 //   compaction.mjs compaction lifecycle, adoption across reloads, /break:exit
 //   reconcile.mjs  state restore + eventLog tail replay + isProcessing sync
-//   report.mjs     savings aggregation, formatting, and --report CLI
+//   accounting.mjs pure savings state machine (Rows 1–8) over event logs
+//   report.mjs     command formatting and --report CLI
 //   runtime.mjs    session wiring, event dispatch, tick loop, commands
 //   selftest.mjs   unit + end-to-end runtime integration test suite
 //
@@ -27,8 +28,10 @@
 //           (_CAP_USD, _LEAD_SECONDS, _IMPLICIT_TTL_SECONDS, _TTL_SECONDS, _ARM).
 // Report:   node extension.mjs --report [--json] [--days N] [log file]
 // Selftest: node extension.mjs --selftest
+export * from "../lib/keepalive/pricing.mjs";
 export * from "../lib/keepalive/policy.mjs";
 export * from "../lib/keepalive/state.mjs";
+export * from "../lib/keepalive/accounting.mjs";
 export * from "../lib/keepalive/report.mjs";
 export { runKeepalive } from "../lib/keepalive/runtime.mjs";
 

@@ -1,78 +1,14 @@
-// Savings aggregation, command formatting, and --report CLI for keepalive.
+// Savings command formatting and --report CLI for keepalive.
+// Aggregation logic lives in ./accounting.mjs (re-exported here for callers).
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { DAY_MS, eventNs, formatBytes, nsToMs, openEventLog, parseEvents } from "../event-log.mjs";
-import { ARMS, LEGACY_LOG_FILE, LIMIT_COMPACT_REASON, LIVE_WINDOW_DAYS, LOG_DIR } from "./constants.mjs";
+import { summarize } from "./accounting.mjs";
+import { LEGACY_LOG_FILE, LIVE_WINDOW_DAYS, LOG_DIR } from "./constants.mjs";
+
+export { summarize };
 
 const readText = (path) => { try { return readFileSync(path, "utf8"); } catch { return null; } };
-
-// Per-arm savings from the log. A return is attributed to keepalives when at
-// least one (shadow) keepalive ran while the human was away: each fires only
-// near expiry, so without it the cache would have gone cold.
-//   challenger: saved = rebuilds skipped on attributed warm returns; spent = real keepalive
-//               cost plus the stop rule's own compactions.
-//   control:    saved = rebuilds paid on attributed cold returns the shadow run had
-//               not given up on; spent = estimated shadow keepalive cost. A projection.
-// Sessions without an arm (older extension) or with a test TTL are left out. A
-// session with no "joined" event among those given (it aged out of a window)
-// takes its arm from the first event that carries one.
-export function summarize(events) {
-  const sessions = new Map();
-  for (const e of events) {
-    if (!e?.session) continue;
-    if (!sessions.has(e.session)) sessions.set(e.session, []);
-    sessions.get(e.session).push(e);
-  }
-  const arms = {};
-  for (const [, es] of sessions) {
-    const joined = es.find((e) => e.kind === "joined");
-    const arm = joined ? joined.arm : es.find((e) => ARMS.includes(e.arm))?.arm;
-    if (!ARMS.includes(arm) || es.some((e) => e.kind === "joined" && e.ttlSeconds)) continue;
-    const a = (arms[arm] ??= {
-      sessions: 0, from: null, to: null, returns: 0, warm: 0, cold: 0, keepalives: 0,
-      attributed: 0, attributedMisses: 0, savedUsd: 0, spentUsd: 0, compactionUsd: 0, coldRebuildUsd: 0, models: {},
-    });
-    a.sessions += 1;
-    let open = null;
-    for (const e of es) {
-      if (e.at && (!a.from || e.at < a.from)) a.from = e.at;
-      if (e.at && (!a.to || e.at > a.to)) a.to = e.at;
-      if (e.kind === "break" && open != null) {
-        a.spentUsd += open;
-        open = null;
-      }
-      if (e.kind === "compaction" && e.reason === LIMIT_COMPACT_REASON) {
-        a.compactionUsd += e.costUsd ?? 0;
-        a.spentUsd += e.costUsd ?? 0;
-      }
-      if (e.kind === "send" || e.kind === "shadow-send") {
-        a.keepalives += 1;
-        open = (e.spent ?? 0) + (e.next ?? 0);
-      }
-      if (e.kind === "rebuilt" && open != null && e.costUsd > open) open = e.costUsd;
-      if ((e.kind === "stop" || e.kind === "shadow-stop") && open != null && typeof e.spent === "number") open = e.spent;
-      if (e.kind !== "return") continue;
-      open = null;
-      a.returns += 1;
-      a.spentUsd += e.keepaliveUsd ?? 0;
-      if (e.model) a.models[e.model] = (a.models[e.model] ?? 0) + 1;
-      if (e.warm === true) a.warm += 1;
-      if (e.warm === false) { a.cold += 1; a.coldRebuildUsd += e.rebuildUsd ?? 0; }
-      if (!(e.keepalives > 0) || e.warm == null) continue;
-      const saved = arm === "challenger" ? (e.warm ? e.avoidedUsd : null) : (!e.warm && !e.stopped ? e.rebuildUsd : null);
-      if (saved == null) { a.attributedMisses += 1; continue; }
-      a.attributed += 1;
-      a.savedUsd += saved;
-    }
-    if (open != null) a.spentUsd += open;
-  }
-  for (const a of Object.values(arms)) {
-    a.netUsd = a.savedUsd - a.spentUsd;
-    const weeks = a.from && a.to ? (Date.parse(a.to) - Date.parse(a.from)) / (7 * 86_400_000) : 0;
-    a.netUsdPerWeek = weeks >= 1 / 7 ? a.netUsd / weeks : null;
-  }
-  return arms;
-}
 
 const money = (x, digits = 2) => (x == null ? "n/a" : `${x < 0 ? "−" : ""}$${Math.abs(x).toFixed(digits)}`);
 const day = (iso) => iso?.slice(0, 10) ?? "?";
@@ -97,13 +33,38 @@ export function alignRows(rows, indent = "  ") {
   });
 }
 
+function formatSavedNote(a, projected) {
+  if (!(a.attributed > 0)) return "no return kept warm yet";
+  const hasCompact = (a.compactionAttributed ?? 0) > 0 || (a.warmCompactAttributed ?? 0) > 0;
+  if (projected || !hasCompact) {
+    const perReturn = average(a.savedUsd, a.attributed);
+    return `${plural(a.attributed, "return")} × ${money(perReturn, 3)} average rebuild ${projected ? "paid that keepalives would avoid" : "avoided"}`;
+  }
+  const parts = [];
+  if (a.warmAttributed > 0) parts.push(`${plural(a.warmAttributed, "warm return")} (${money(a.warmSavedUsd)})`);
+  if (a.compactionAttributed > 0) parts.push(`${plural(a.compactionAttributed, "compacted return")} (${money(a.compactionSavedUsd)})`);
+  if (a.warmCompactAttributed > 0) parts.push(`${plural(a.warmCompactAttributed, "warm /compact")} (${money(a.warmCompactSavedUsd)})`);
+  return parts.join(", + ");
+}
+
+function formatSpentNote(a, keepaliveUsd) {
+  const perKeepalive = average(keepaliveUsd, a.keepalives);
+  const parts = [`${plural(a.keepalives, "keepalive")} × ${money(perKeepalive, 3)} = ${money(keepaliveUsd)}`];
+  const limitUsd = a.limitCompactionUsd ?? 0;
+  const breakUsd = a.breakCompactionUsd ?? 0;
+  if (limitUsd > 0) parts.push(`${money(limitUsd)} stop-rule compactions`);
+  if (breakUsd > 0) parts.push(`${money(breakUsd)} /break compactions`);
+  if (limitUsd === 0 && breakUsd === 0 && a.compactionUsd > 0) parts.push(`${money(a.compactionUsd)} compactions`);
+  return parts.join(", + ");
+}
+
 // One arm's block: counts, then saved − spent = net with the arithmetic shown.
 function formatArm(name, a) {
   const projected = name === "control";
   const keepaliveUsd = a.spentUsd - a.compactionUsd;
   const days = a.from && a.to ? (Date.parse(a.to) - Date.parse(a.from)) / DAY_MS : 0;
-  const perReturn = average(a.savedUsd, a.attributed);
-  const perKeepalive = average(keepaliveUsd, a.keepalives);
+  const hasCompact = (a.compactionAttributed ?? 0) > 0 || (a.warmCompactAttributed ?? 0) > 0;
+  const attrLabel = projected ? "Would have kept warm" : hasCompact ? "Breaks with savings" : "Kept warm by keepalives";
   const title = projected ? "control arm · projected, keepalives simulated but never sent" : "challenger arm · keepalives sent";
   return [
     `${title} · ${plural(a.sessions, "session")} · ${day(a.from)} → ${day(a.to)}`,
@@ -111,13 +72,11 @@ function formatArm(name, a) {
     ...alignRows([
       ["Returns after a break", `${a.returns}`, `${a.warm} warm, ${a.cold} cold`],
       ["Cold rebuilds paid", money(a.coldRebuildUsd), a.cold ? `cache rewritten on the ${plural(a.cold, "cold return")}` : ""],
-      [projected ? "Would have kept warm" : "Kept warm by keepalives", `${a.attributed}`,
+      [attrLabel, `${a.attributed}`,
         a.attributedMisses ? `${plural(a.attributedMisses, "other break")} had keepalives but no saving` : ""],
       null,
-      ["Saved", money(a.savedUsd), perReturn == null ? "no return kept warm yet"
-        : `${plural(a.attributed, "return")} × ${money(perReturn, 3)} average rebuild ${projected ? "paid that keepalives would avoid" : "avoided"}`],
-      ["Spent", `− ${money(a.spentUsd)}`, `${plural(a.keepalives, "keepalive")} × ${money(perKeepalive, 3)} = ${money(keepaliveUsd)}` +
-        `${a.compactionUsd > 0 ? `, + ${money(a.compactionUsd)} stop-rule compactions` : ""}`],
+      ["Saved", money(a.savedUsd), formatSavedNote(a, projected)],
+      ["Spent", `− ${money(a.spentUsd)}`, formatSpentNote(a, keepaliveUsd)],
       ["Net", `= ${money(a.netUsd)}`, a.netUsdPerWeek == null ? "" : `≈ ${money(a.netUsdPerWeek)} per week over ${days.toFixed(1)} days`],
     ]),
   ];
@@ -125,10 +84,11 @@ function formatArm(name, a) {
 
 const HOW_CALCULATED = Object.freeze([
   "How this is calculated",
-  "  • A return is your first message after a break. Warm means its reply mostly read the prompt cache; cold means it had to rewrite it.",
-  "  • A return counts only if at least one keepalive ran during that break: each fires just before the cache expires, so without it the cache would have gone cold.",
-  "  • Saved = per counted warm return, cache tokens read × (cache-write − cache-read price), the rebuild it skipped.",
-  "  • Spent = the real cost of every keepalive, plus compactions the stop rule ran.",
+  "  • Baseline is doing nothing while away. Cold rebuilds you would have paid anyway are reported separately, never counted as Spent.",
+  "  • Warm return (≥1 keepalive) saves cache tokens read × (cache-write − cache-read price).",
+  "  • Compacted return (stop-rule, /break:long, /break:exit) saves tokens removed × cache-write price, credited only when you return or /resume.",
+  "  • Manual /compact after ≥1 keepalive saves cache tokens read × (cache-write − cache-read price) when /compact reads warm.",
+  "  • Spent = real keepalive costs + stop-rule and /break:* compactions (using live Copilot tokenDetails / totalNanoAiu pricing).",
   "  • Net = saved − spent. Per week = net ÷ weeks between the first and last event.",
 ]);
 

@@ -8,12 +8,12 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { DAY_MS, createNsClock, eventNs, formatBytes, msToNs, nsToMs, openEventLog, parseEvents } from "../event-log.mjs";
+import { summarize } from "./accounting.mjs";
 import { COMPACT_INSTRUCTIONS, LIMIT_COMPACT_REASON, NANO_AIU_PER_USD, PROMPT, SOURCE } from "./constants.mjs";
 import {
   applyUsage,
   applyUsageCheckpoint,
   assignArm,
-  callCostUsd,
   changedSinceCompaction,
   compactionRecord,
   compactOutcome,
@@ -29,17 +29,23 @@ import {
   loadConfig,
   nextCostUsd,
   pausesAfterCompaction,
-  rebuildPrice,
-  rebuiltTokens,
   returnRecord,
   settleKeepaliveTurn,
   shadowKeepalive,
   shortenBlockingWait,
   stopLimitUsd,
-  tokenPrices,
   worthAutoCompacting,
 } from "./policy.mjs";
-import { cleanupMessage, formatSummary, parseFlags, savingsMessage, summarize } from "./report.mjs";
+import {
+  callCostUsd,
+  compactionShrinkSavedUsd,
+  priceSpread,
+  rebuildPrice,
+  rebuiltTokens,
+  tokenPrices,
+  warmReadSavedUsd,
+} from "./pricing.mjs";
+import { cleanupMessage, formatSummary, parseFlags, savingsMessage } from "./report.mjs";
 import { runKeepalive } from "./runtime.mjs";
 
 export async function selftest() {
@@ -291,8 +297,21 @@ export async function selftest() {
   });
   check("compaction: real cost, model and tokens from the event",
     near(compaction.costUsd, 0.17297) && compaction.model === "claude-opus-5.5" && compaction.outputTokens === 4_870 &&
-    compaction.trigger === "manual" && compaction.success && compaction.postCompactionTokens === 30_000);
+    compaction.trigger === "manual" && compaction.success && compaction.postCompactionTokens === 30_000 && compaction.prices === null);
+  const compactionWithPrices = compactionRecord({
+    trigger: "manual", success: true, tokensRemoved: 120_000,
+    compactionTokensUsed: { model: "claude-opus-5.5", copilotUsage: usage },
+  });
+  check("compaction: extracts live tokenDetails prices from compactionTokensUsed.copilotUsage",
+    near(compactionWithPrices.prices?.write, 5e-6) && near(compactionWithPrices.prices?.read, 0.2e-6));
   check("compaction: no usage gives a null cost", compactionRecord({ success: false }).costUsd === null);
+  check("pricing: priceSpread, warmReadSavedUsd, compactionShrinkSavedUsd cover cold, warm-after-keepalive, and early-warm",
+    near(priceSpread(prices), 4.8e-6) &&
+    near(warmReadSavedUsd({ cacheReadTokens: 200_000, prices }), 0.96) &&
+    near(compactionShrinkSavedUsd({ tokensRemoved: 850_000, prices, warm: false, keepalives: 3 }), 4.25) &&
+    near(compactionShrinkSavedUsd({ tokensRemoved: 850_000, prices, warm: true, keepalives: 1 }), 4.25) &&
+    near(compactionShrinkSavedUsd({ tokensRemoved: 850_000, prices, warm: true, keepalives: 0 }), 0.17) &&
+    near(compactionShrinkSavedUsd({ tokensRemoved: 500_000, prices: implicitPrices, warm: false, keepalives: 0 }), 1.5));
 
   const away = { arm: "challenger", awayMs: 600_000, keepalives: 2, keepaliveUsd: 0.08, stopped: false };
   const warmRet = returnRecord({ away, prices, usage: { model: "m", cacheReadTokens: 200_000, cacheWriteTokens: 500, copilotUsage: usage } });
@@ -339,12 +358,79 @@ export async function selftest() {
     ev("t2", "return", { keepalives: 1, keepaliveUsd: 1, warm: true, avoidedUsd: 9 }),
     ev("old", "send", { spent: 0, next: 1 }),
   ]);
-  check("summary: challenger credits only keepalive-attributed warm returns; open run and limit compactions spent",
-    near(sum.challenger.savedUsd, 0.9) && near(sum.challenger.spentUsd, 0.11) && near(sum.challenger.compactionUsd, 0.02) &&
-    sum.challenger.attributed === 1 && near(sum.challenger.netUsdPerWeek, 0.79));
+  check("summary: challenger credits warm returns; open run, limit and /break compactions spent, manual /compact excluded",
+    near(sum.challenger.savedUsd, 0.9) && near(sum.challenger.spentUsd, 0.61) && near(sum.challenger.compactionUsd, 0.52) &&
+    near(sum.challenger.limitCompactionUsd, 0.02) && near(sum.challenger.breakCompactionUsd, 0.5) &&
+    sum.challenger.attributed === 1 && near(sum.challenger.netUsdPerWeek, 0.29));
   check("summary: control projects cold rebuilds the shadow run would have kept warm",
     near(sum.control.savedUsd, 0.9) && near(sum.control.spentUsd, 0.16) && sum.control.attributedMisses === 1 && sum.control.cold === 2);
   check("summary: test-TTL (on any joined event) and pre-measurement sessions excluded", sum.challenger.sessions === 1 && Object.keys(sum).length === 2);
+
+  // Rows 3, 4, 5, 6, 7 alignment tests.
+  const aligned = summarize([
+    // Row 4: stop-rule auto-compact -> cold return credits tokensRemoved * writePrice
+    ev("r4", "joined", { arm: "challenger" }),
+    ev("r4", "break", { breakId: "b4", prices }),
+    ev("r4", "send", { breakId: "b4", spent: 0, next: 0.20, prices }),
+    ev("r4", "stop", { breakId: "b4", spent: 0.20, prices }),
+    ev("r4", "compaction", { breakId: "b4", reason: LIMIT_COMPACT_REASON, trigger: "manual", success: true, costUsd: 0.30, tokensRemoved: 800_000, prices }),
+    ev("r4", "return", { breakId: "b4", keepalives: 1, keepaliveUsd: 0.20, warm: false, compacted: true, avoidedUsd: 0, rebuildUsd: 0.96, prices }),
+    // Row 5: stop-rule auto-compact -> never returns credits $0, keeps keepalives + compaction in spent
+    ev("r5", "joined", { arm: "challenger" }),
+    ev("r5", "break", { breakId: "b5", prices }),
+    ev("r5", "send", { breakId: "b5", spent: 0, next: 0.20, prices }),
+    ev("r5", "stop", { breakId: "b5", spent: 0.20, prices }),
+    ev("r5", "compaction", { breakId: "b5", reason: LIMIT_COMPACT_REASON, trigger: "manual", success: true, costUsd: 0.30, tokensRemoved: 800_000, prices }),
+    // Row 6: /break:exit -> resumed next day (compacted: true, cold) credits tokensRemoved * writePrice
+    ev("r6", "joined", { arm: "challenger" }),
+    ev("r6", "break", { breakId: "b6", prices }),
+    ev("r6", "compaction", { breakId: "b6", reason: "break:exit", trigger: "manual", success: true, costUsd: 0.15, tokensRemoved: 200_000, prices }),
+    ev("r6", "exit"),
+    ev("r6", "joined", { arm: "challenger" }),
+    ev("r6", "return", { breakId: "b6", keepalives: 0, keepaliveUsd: 0, warm: false, compacted: true, avoidedUsd: 0, rebuildUsd: 0.40, prices }),
+    // Row 7: manual /compact after keepalive reading warm credits cacheRead * (write - read), does not charge /compact cost
+    ev("r7", "joined", { arm: "challenger" }),
+    ev("r7", "break", { breakId: "b7", prices }),
+    ev("r7", "send", { breakId: "b7", spent: 0, next: 0.05, prices }),
+    ev("r7", "compaction", { breakId: "b7", reason: null, trigger: "manual", success: true, costUsd: 0.18, cacheReadTokens: 200_000, cacheWriteTokens: 500, prices }),
+    ev("r7", "return", { breakId: "b7", keepalives: 1, keepaliveUsd: 0.05, warm: false, compacted: true, avoidedUsd: 0, rebuildUsd: 0.50, prices }),
+    // Row 3: cold return keeps coldRebuildUsd separate from spentUsd
+    ev("r3", "joined", { arm: "challenger" }),
+    ev("r3", "break", { breakId: "b3", prices }),
+    ev("r3", "send", { breakId: "b3", spent: 0, next: 0.05, prices }),
+    ev("r3", "return", { breakId: "b3", keepalives: 1, keepaliveUsd: 0.05, warm: false, compacted: false, avoidedUsd: 0, rebuildUsd: 1.20, prices }),
+  ]).challenger;
+  check("summary: Row 4/6 compacted returns credit tokensRemoved * writePrice only on return/resume",
+    aligned.compactionAttributed === 2 && near(aligned.compactionSavedUsd, 1_000_000 * 5e-6));
+  check("summary: Row 7 manual /compact reading warm after keepalive credits warm spread without charging /compact",
+    aligned.warmCompactAttributed === 1 && near(aligned.warmCompactSavedUsd, 200_000 * 4.8e-6));
+  check("summary: Row 3 cold rebuild stays out of spentUsd; Rows 4/5/6/7 spent sums keepalives + own compactions",
+    near(aligned.spentUsd, 0.20 + 0.30 + 0.20 + 0.30 + 0.15 + 0.05 + 0.05) &&
+    near(aligned.coldRebuildUsd, 0.96 + 0.40 + 0.50 + 1.20) &&
+    aligned.attributedMisses === 1);
+  const manualNoKeepalive = summarize([
+    ev("m0", "joined", { arm: "challenger" }),
+    ev("m0", "break", { breakId: "bm0", prices }),
+    ev("m0", "compaction", { breakId: "bm0", reason: null, trigger: "manual", success: true, costUsd: 0.18, cacheReadTokens: 200_000, cacheWriteTokens: 0, prices }),
+  ]).challenger;
+  check("summary: Row 7 manual /compact with 0 keepalives credits $0 and spends $0",
+    manualNoKeepalive.savedUsd === 0 && manualNoKeepalive.spentUsd === 0 && manualNoKeepalive.warmCompactAttributed === 0);
+  const fastCompactReturn = summarize([
+    ev("fc", "joined", { arm: "challenger" }),
+    ev("fc", "break", { breakId: "bfc", prices }),
+    ev("fc", "compaction", { breakId: "bfc", reason: "break:long", trigger: "manual", success: true, costUsd: 0.15, tokensRemoved: 200_000, prices }),
+    ev("fc", "return", { breakId: "bfc", keepalives: 0, keepaliveUsd: 0, warm: true, compacted: true, avoidedUsd: 0.3, prices }),
+  ]).challenger;
+  check("summary: Row 6 early warm return after /break:long (0 keepalives) credits only read-rate shrink",
+    fastCompactReturn.compactionAttributed === 1 && near(fastCompactReturn.compactionSavedUsd, 200_000 * 0.2e-6) &&
+    fastCompactReturn.warmAttributed === 0 && near(fastCompactReturn.savedUsd, 200_000 * 0.2e-6));
+  const mixedText = formatSummary({ challenger: aligned }, "mixed");
+  check("savings: mixed warm/compacted/warm-/compact breakdown renders cleanly without Markdown traps",
+    mixedText.includes("2 compacted returns ($5.00)") &&
+    mixedText.includes("1 warm /compact ($0.96)") &&
+    mixedText.includes("$0.60 stop-rule compactions") &&
+    mixedText.includes("$0.15 /break compactions") &&
+    mixedText.split("\n").every((l) => !/^ {4}|^\s*[-+*] |^\w+:/.test(l)));
   const windowed = summarize([ev("w1", "return", { arm: "challenger", keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.5 })]);
   check("summary: a session whose joined event aged out takes its arm from its events",
     windowed.challenger?.sessions === 1 && near(windowed.challenger.savedUsd, 0.5));

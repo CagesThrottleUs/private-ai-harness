@@ -8,76 +8,35 @@ import {
   DEFAULTS,
   EST_COMPACT_OUTPUT_TOKENS,
   MIN_QUIET_MS,
-  NANO_AIU_PER_USD,
   TAG,
   TASK_BACKGROUND_BELOW_MS,
   WAIT_ARGS,
 } from "./constants.mjs";
+import {
+  callCostUsd,
+  compactionShrinkSavedUsd,
+  emptyPrices,
+  hasCacheSavings,
+  hasKnownPrices,
+  priceSpread,
+  rebuildPrice,
+  rebuiltTokens,
+  tokenPrices,
+  warmReadSavedUsd,
+} from "./pricing.mjs";
 
-const PRICE_KEYS = Object.freeze({ cache_read: "read", cache_write: "write", input: "input", output: "output" });
-const EMPTY_PRICES = Object.freeze({ read: null, write: null, input: null, output: null });
-export const emptyPrices = () => ({ ...EMPTY_PRICES });
-
-// USD per token for each billing category Copilot reports; null when absent.
-// On 1-hour caches (e.g. Claude `cache_write_1h`), the active 1h write tier
-// supersedes the 5-minute `cache_write` entry.
-export function tokenPrices(copilotUsage) {
-  const prices = emptyPrices();
-  let write5m = null;
-  let write5mTokens = 0;
-  let write1h = null;
-  let write1hTokens = 0;
-  for (const d of copilotUsage?.tokenDetails ?? []) {
-    if (!(d?.batchSize > 0) || typeof d.costPerBatch !== "number") continue;
-    const rate = d.costPerBatch / d.batchSize / NANO_AIU_PER_USD;
-    if (d.tokenType === "cache_write") {
-      write5m = rate;
-      write5mTokens = d.tokenCount ?? 0;
-    } else if (d.tokenType === "cache_write_1h") {
-      write1h = rate;
-      write1hTokens = d.tokenCount ?? 0;
-    } else {
-      const key = PRICE_KEYS[d.tokenType];
-      if (key) prices[key] = rate;
-    }
-  }
-  if (write1h != null && (write1hTokens > 0 || (write5mTokens === 0 && write1h > 0))) prices.write = write1h;
-  else if (write5m != null) prices.write = write5m;
-  return prices;
-}
-
-export function callCostUsd(copilotUsage) {
-  if (typeof copilotUsage?.totalNanoAiu === "number") return copilotUsage.totalNanoAiu / NANO_AIU_PER_USD;
-  const details = copilotUsage?.tokenDetails;
-  if (!Array.isArray(details) || !details.length) return null;
-  const nano = details.reduce((sum, d) => sum + (d.batchSize > 0 ? d.tokenCount * d.costPerBatch / d.batchSize : 0), 0);
-  return nano / NANO_AIU_PER_USD;
-}
-
-// Price per token to rebuild a cold prompt: cache_write when the model bills
-// cache writes (Anthropic, OpenAI), else standard input (implicit caches like
-// Gemini/MAI with cache_write = 0 or Grok where cache_write is omitted).
-export function rebuildPrice(prices) {
-  if (prices?.write > 0) return prices.write;
-  if ((prices?.write === 0 || prices?.write == null) && prices?.input > 0) return prices.input;
-  return null;
-}
-
-export function hasCacheSavings(prices) {
-  const write = rebuildPrice(prices);
-  return prices?.read != null && write != null && write > prices.read;
-}
-
-// Tokens that paid the rebuild price on a call: cacheWriteTokens for explicit
-// caches, or uncached input tokens (inputTokens − cacheReadTokens) for implicit
-// caches where cache_write is 0 or absent and misses appear in inputTokens.
-export function rebuiltTokens(usage, prices) {
-  const write = usage?.cacheWriteTokens ?? 0;
-  if (!(prices?.write > 0) && write === 0) {
-    return Math.max(0, (usage?.inputTokens ?? 0) - (usage?.cacheReadTokens ?? 0));
-  }
-  return write;
-}
+export {
+  callCostUsd,
+  compactionShrinkSavedUsd,
+  emptyPrices,
+  hasCacheSavings,
+  hasKnownPrices,
+  priceSpread,
+  rebuildPrice,
+  rebuiltTokens,
+  tokenPrices,
+  warmReadSavedUsd,
+};
 
 export function stopLimitUsd({ context, prices, capUsd }) {
   const write = rebuildPrice(prices);
@@ -359,6 +318,7 @@ export function assignArm({ arm, armSource }, coin) {
 // What a finished compaction did and cost, from session.compaction_complete.
 export function compactionRecord(data) {
   const used = data?.compactionTokensUsed;
+  const prices = tokenPrices(used?.copilotUsage);
   return {
     trigger: data?.trigger ?? null,
     success: data?.success === true,
@@ -371,6 +331,7 @@ export function compactionRecord(data) {
     tokensRemoved: data?.tokensRemoved ?? null,
     preCompactionTokens: data?.preCompactionTokens ?? null,
     postCompactionTokens: data?.postCompactionTokens ?? null,
+    prices: hasKnownPrices(prices) ? prices : null,
   };
 }
 
@@ -382,8 +343,7 @@ export function returnRecord({ away, usage, prices }) {
   const read = usage?.cacheReadTokens ?? 0;
   const write = usage?.cacheWriteTokens ?? 0;
   const rebuilt = rebuiltTokens(usage, prices);
-  const writePrice = rebuildPrice(prices);
-  const spread = prices?.read != null && writePrice != null ? Math.max(0, writePrice - prices.read) : null;
+  const spread = priceSpread(prices);
   return {
     ...away,
     model: usage?.model ?? null,

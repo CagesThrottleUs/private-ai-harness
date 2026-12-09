@@ -22,8 +22,9 @@ export const DEFAULTS = Object.freeze({
 export const ARMS = Object.freeze(["challenger", "control"]);
 export const ARM_CHOICES = Object.freeze([...ARMS, "random"]);
 
-// The stop rule's own compaction: a cost of the challenger policy, unlike /break:long.
+// The stop rule's own compaction plus extension-driven break compactions.
 export const LIMIT_COMPACT_REASON = "keepalive limit";
+export const OWN_COMPACT_REASONS = Object.freeze([LIMIT_COMPACT_REASON, "break:long", "break:exit"]);
 
 // Blocking-wait arguments per tool, with the tool's own minimum and default (seconds).
 export const WAIT_ARGS = Object.freeze({
