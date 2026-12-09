@@ -114,10 +114,12 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // ── Pure decision logic (covered by --selftest) ───────────────────────────────
 
 const PRICE_KEYS = Object.freeze({ cache_read: "read", cache_write: "write", input: "input", output: "output" });
+const EMPTY_PRICES = Object.freeze({ read: null, write: null, input: null, output: null });
+const emptyPrices = () => ({ ...EMPTY_PRICES });
 
 // USD per token for each billing category Copilot reports; null when absent.
 export function tokenPrices(copilotUsage) {
-  const prices = { read: null, write: null, input: null, output: null };
+  const prices = emptyPrices();
   for (const d of copilotUsage?.tokenDetails ?? []) {
     if (!(d?.batchSize > 0) || typeof d.costPerBatch !== "number") continue;
     const key = PRICE_KEYS[d.tokenType];
@@ -223,6 +225,46 @@ export function isHumanMessage(data) {
   if (source && source !== "user") return false;
   if (data?.isAutopilotContinuation) return false;
   return !String(data?.content ?? "").startsWith(TAG);
+}
+
+// Events that prove real work took over during a keepalive turn: a background
+// shell/subagent notification or any tool call other than task_complete.
+export function exitsKeepalive(event) {
+  if (event?.type === "system.notification") return event.data?.kind?.type !== "instruction_discovered";
+  if (event?.type === "tool.execution_start") return Boolean(event.data?.toolName && event.data.toolName !== "task_complete");
+  return false;
+}
+
+export function modelChanged(prevModel, nextModel) {
+  return Boolean(prevModel && nextModel && prevModel !== nextModel);
+}
+
+// Updates cached model, expiry, context and prices from a main-agent
+// assistant.usage event. Returns false when the event is compaction usage
+// (which reports pre-compaction context and a soon-invalidated cache expiry).
+export function applyUsage(st, data, { now, ttlSeconds }) {
+  if (data?.interactionType === "conversation-compaction") return false;
+  if (modelChanged(st.model, data?.model)) {
+    Object.assign(st, {
+      expiresAtMs: null, realExpiresAtMs: null, ttlMs: null, handledExpiryMs: null,
+      lastKeepaliveUsd: null, prices: emptyPrices(),
+    });
+  }
+  if (data?.model) st.model = data.model;
+  const expires = Date.parse(data?.cacheExpiresAt ?? "");
+  if (Number.isFinite(expires)) {
+    st.realExpiresAtMs = expires;
+    st.expiresAtMs = effectiveExpiryMs(expires, now, ttlSeconds);
+    st.ttlMs = st.expiresAtMs - now;
+  } else if (data && "cacheExpiresAt" in data && data.cacheExpiresAt == null) {
+    st.realExpiresAtMs = null;
+    st.expiresAtMs = null;
+    st.ttlMs = null;
+  }
+  if (data?.inputTokens > 0) st.context = data.inputTokens;
+  const p = tokenPrices(data?.copilotUsage);
+  for (const [k, v] of Object.entries(p)) if (v != null) st.prices[k] = v;
+  return true;
 }
 
 // Returns "compacted" | "nothing" | "failed".
@@ -353,6 +395,10 @@ export function summarize(events) {
     for (const e of es) {
       if (e.at && (!a.from || e.at < a.from)) a.from = e.at;
       if (e.at && (!a.to || e.at > a.to)) a.to = e.at;
+      if (e.kind === "break" && open != null) {
+        a.spentUsd += open;
+        open = null;
+      }
       if (e.kind === "compaction" && e.reason === LIMIT_COMPACT_REASON) {
         a.compactionUsd += e.costUsd ?? 0;
         a.spentUsd += e.costUsd ?? 0;
@@ -540,12 +586,16 @@ async function main() {
   const st = {
     expiresAtMs: null, handledExpiryMs: null, betweenTurns: false, turnActive: false, lastTurnEnd: 0,
     realExpiresAtMs: null, ttlMs: null, model: null, away: null, stopped: false, compactedAway: false,
-    context: 0, prices: { read: null, write: null, input: null, output: null },
+    context: 0, prices: emptyPrices(),
     spent: 0, count: 0, inKeepalive: false, keepaliveTurnUsd: 0, breakId: null, breakStartedAt: 0,
     keepaliveTurnRead: 0, keepaliveTurnWrite: 0, lastKeepaliveUsd: null, forgivenUsd: 0,
-    paused: false, off: false, sending: false, pendingCompact: null, compacting: false, changedSinceCompact: true,
-    compactReason: null,
+    paused: false, off: false, sending: false, pendingCompact: null, compacting: false, ownCompacting: false,
+    changedSinceCompact: true, compactReason: null,
   };
+  const resetBreak = () => Object.assign(st, {
+    spent: 0, count: 0, keepaliveTurnUsd: 0, keepaliveTurnRead: 0, keepaliveTurnWrite: 0,
+    lastKeepaliveUsd: null, forgivenUsd: 0, compactedAway: false,
+  });
   let session;
   const compactions = new EventEmitter();
   const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
@@ -578,6 +628,7 @@ async function main() {
     };
     if (typeof api?.compact !== "function") return fail("history.compact is not available");
     st.compacting = true;
+    st.ownCompacting = true;
     st.compactReason = reason;
     const slow = setTimeout(() => {
       log({ kind: "compact-slow", reason, afterSeconds: COMPACT_SLOW_MS / 1000 });
@@ -605,6 +656,7 @@ async function main() {
       clearTimeout(slow);
       stopListening.abort();
       st.compacting = false;
+      st.ownCompacting = false;
     }
   }
 
@@ -647,8 +699,28 @@ async function main() {
   function onEvent(e) {
     if (e.agentId) return; // subagent calls never refresh the main session's cache
     const d = e.data ?? {};
+    if (st.inKeepalive && exitsKeepalive(e)) {
+      const trigger = e.type === "tool.execution_start" ? d.toolName : (d.kind?.type ?? e.type);
+      log({ kind: "keepalive-interrupted", breakId: st.breakId, count: st.count, trigger });
+      st.inKeepalive = false;
+      st.changedSinceCompact = true;
+      st.breakId = null;
+      resetBreak();
+      if (st.pendingCompact?.reason === LIMIT_COMPACT_REASON) st.pendingCompact = null;
+    }
     st.changedSinceCompact = changedSinceCompaction(st.changedSinceCompact, { type: e.type, data: d, inKeepalive: st.inKeepalive });
     switch (e.type) {
+      case "session.model_change":
+        if (modelChanged(st.model, d.newModel)) {
+          st.model = d.newModel;
+          Object.assign(st, {
+            expiresAtMs: null, realExpiresAtMs: null, ttlMs: null, handledExpiryMs: null,
+            lastKeepaliveUsd: null, prices: emptyPrices(),
+          });
+        } else if (!st.model && d.newModel) {
+          st.model = d.newModel;
+        }
+        break;
       case "session.compaction_start":
         st.compacting = true;
         break;
@@ -657,7 +729,11 @@ async function main() {
         log({ kind: "compaction", reason: st.compactReason, arm, breakId: st.breakId, ...compactionRecord(d) });
         st.compactReason = null;
         compactions.emit("complete", d);
-        if (d.success === true && st.betweenTurns) st.compactedAway = true;
+        if (d.success === true) {
+          if (d.postCompactionTokens > 0) st.context = d.postCompactionTokens;
+          Object.assign(st, { expiresAtMs: null, realExpiresAtMs: null, ttlMs: null, handledExpiryMs: null });
+          if (st.betweenTurns) st.compactedAway = true;
+        }
         if (pausesAfterCompaction({ type: e.type, data: d }) && !st.paused) {
           st.paused = true;
           log({ kind: "manual-compact-pause" });
@@ -667,43 +743,43 @@ async function main() {
       case "assistant.turn_start":
         st.betweenTurns = false;
         st.turnActive = true;
-        if (!st.inKeepalive) st.breakId = null;
+        if (!st.inKeepalive) {
+          st.breakId = null;
+          resetBreak();
+          if (st.pendingCompact?.reason === LIMIT_COMPACT_REASON) st.pendingCompact = null;
+        }
         break;
       case "assistant.turn_end":
         st.betweenTurns = true;
         st.turnActive = false;
         st.lastTurnEnd = Date.now();
-        if (st.inKeepalive && !shadow) {
-          const before = st.forgivenUsd;
-          Object.assign(st, settleKeepaliveTurn({
-            turnUsd: st.keepaliveTurnUsd, readTokens: st.keepaliveTurnRead,
-            writeTokens: st.keepaliveTurnWrite, forgivenUsd: st.forgivenUsd,
-          }));
-          if (st.forgivenUsd !== before) {
-            log({ kind: "rebuilt", breakId: st.breakId, count: st.count, costUsd: st.forgivenUsd,
-              cacheReadTokens: st.keepaliveTurnRead, cacheWriteTokens: st.keepaliveTurnWrite });
-            note(`rebuilt the cache on keepalive ${st.count} (the prompt changed): ${usd(st.forgivenUsd)} not counted toward the stop limit.`);
+        if (st.inKeepalive) {
+          if (!shadow && st.keepaliveTurnUsd > 0) {
+            st.spent += st.keepaliveTurnUsd;
+            const before = st.forgivenUsd;
+            Object.assign(st, settleKeepaliveTurn({
+              turnUsd: st.keepaliveTurnUsd, readTokens: st.keepaliveTurnRead,
+              writeTokens: st.keepaliveTurnWrite, forgivenUsd: st.forgivenUsd,
+            }));
+            if (st.forgivenUsd !== before) {
+              log({ kind: "rebuilt", breakId: st.breakId, count: st.count, costUsd: st.forgivenUsd,
+                cacheReadTokens: st.keepaliveTurnRead, cacheWriteTokens: st.keepaliveTurnWrite });
+              note(`rebuilt the cache on keepalive ${st.count} (the prompt changed): ${usd(st.forgivenUsd)} not counted toward the stop limit.`);
+            }
           }
+          st.inKeepalive = false;
+          Object.assign(st, { keepaliveTurnUsd: 0, keepaliveTurnRead: 0, keepaliveTurnWrite: 0 });
         }
         break;
       case "assistant.usage": {
-        const expires = Date.parse(d.cacheExpiresAt ?? "");
-        if (Number.isFinite(expires)) {
-          st.realExpiresAtMs = expires;
-          st.expiresAtMs = effectiveExpiryMs(expires, Date.now(), config.ttlSeconds);
-          st.ttlMs = st.expiresAtMs - Date.now();
-        }
-        if (d.model) st.model = d.model;
-        if (d.inputTokens > 0) st.context = d.inputTokens;
-        const p = tokenPrices(d.copilotUsage);
-        for (const [k, v] of Object.entries(p)) if (v != null) st.prices[k] = v;
+        if (!applyUsage(st, d, { now: Date.now(), ttlSeconds: config.ttlSeconds })) break;
         if (st.inKeepalive) {
           const cost = callCostUsd(d.copilotUsage);
-          if (cost != null) { st.spent += cost; st.keepaliveTurnUsd += cost; }
+          if (cost != null) st.keepaliveTurnUsd += cost;
           st.keepaliveTurnRead += d.cacheReadTokens ?? 0;
           st.keepaliveTurnWrite += rebuiltTokens(d, st.prices);
         }
-        if (st.away && (d.initiator ?? "user") === "user" && d.interactionType !== "conversation-compaction") {
+        if (st.away && (d.initiator ?? "user") === "user") {
           log({ kind: "return", ...returnRecord({ away: st.away, usage: d, prices: st.prices }) });
           st.away = null;
         }
@@ -711,8 +787,8 @@ async function main() {
       }
       case "user.message": {
         st.inKeepalive = d.source === SOURCE;
-        if (st.inKeepalive) break;
-        if (!isHumanMessage(d)) { st.away = null; break; }
+        if (st.inKeepalive) { st.betweenTurns = false; break; }
+        if (!isHumanMessage(d)) { st.away = null; st.betweenTurns = false; break; }
         const now = Date.now();
         if (st.betweenTurns && st.lastTurnEnd > 0) openBreak();
         st.away = st.betweenTurns && st.breakId ? {
@@ -722,8 +798,8 @@ async function main() {
           keepalives: st.count, keepaliveUsd: st.spent, stopped: st.stopped,
           compacted: st.compactedAway, context: st.context,
         } : null;
-        Object.assign(st, { spent: 0, count: 0, keepaliveTurnUsd: 0, lastKeepaliveUsd: null, forgivenUsd: 0,
-          paused: false, stopped: false, compactedAway: false });
+        resetBreak();
+        Object.assign(st, { betweenTurns: false, paused: false, stopped: false, pendingCompact: null });
         break;
       }
     }
@@ -735,7 +811,7 @@ async function main() {
       config = loadConfig(process.env, readText(CONFIG_FILE));
       configReadAt = now;
     }
-    if (st.compacting) return;
+    if (st.compacting || st.ownCompacting) return;
     if (st.betweenTurns && st.lastTurnEnd > 0 && now - st.lastTurnEnd >= MIN_QUIET_MS) openBreak();
     if (st.pendingCompact && !st.turnActive) {
       const { reason, after } = st.pendingCompact;
@@ -792,6 +868,8 @@ async function main() {
     try {
       await session.send({ prompt: PROMPT, source: SOURCE });
     } catch (err) {
+      st.count = Math.max(0, st.count - 1);
+      st.inKeepalive = false;
       log({ kind: "send-error", detail: String(err?.message ?? err) });
     } finally {
       st.sending = false;
@@ -1001,6 +1079,37 @@ function selftest() {
   check("human: autopilot continuation is not human", !isHumanMessage({ isAutopilotContinuation: true, content: "x" }));
   check("human: system source is not human", !isHumanMessage({ source: "system", content: "x" }));
 
+  // Real sequence (2026-12-08): shell_completed notification arrived 28ms into keepalive #2,
+  // kicking off 9 real work turns; instruction_discovered and task_complete do not interrupt keepalive.
+  check("keepalive exit: background notifications and non-task_complete tools interrupt keepalive",
+    exitsKeepalive({ type: "system.notification", data: { kind: { type: "shell_completed" } } }) &&
+    exitsKeepalive({ type: "system.notification", data: { kind: { type: "agent_idle" } } }) &&
+    exitsKeepalive({ type: "tool.execution_start", data: { toolName: "read_bash" } }) &&
+    !exitsKeepalive({ type: "system.notification", data: { kind: { type: "instruction_discovered" } } }) &&
+    !exitsKeepalive({ type: "tool.execution_start", data: { toolName: "task_complete" } }) &&
+    !exitsKeepalive({ type: "assistant.message", data: {} }));
+
+  // Usage state updates: compaction usage ignored; model switch clears stale expiry/prices/lastKeepaliveUsd.
+  const uState = {
+    model: "claude-opus-5.5", context: 200_000, expiresAtMs: 500_000, realExpiresAtMs: 500_000,
+    ttlMs: 300_000, handledExpiryMs: 500_000, lastKeepaliveUsd: 0.05, prices: { ...prices },
+  };
+  check("usage: compaction usage does not overwrite context or expiry",
+    !applyUsage(uState, { interactionType: "conversation-compaction", inputTokens: 600_000, cacheExpiresAt: new Date(900_000).toISOString() }, { now: 200_000, ttlSeconds: null }) &&
+    uState.context === 200_000 && uState.expiresAtMs === 500_000);
+  check("usage: model switch to Gemini clears stale Claude expiry, prices and lastKeepaliveUsd",
+    applyUsage(uState, {
+      model: "gemini-4-neon", inputTokens: 180_000, cacheExpiresAt: null,
+      copilotUsage: { tokenDetails: [detail("cache_read", 100_000, 0.15), detail("input", 80_000, 3)] },
+    }, { now: 200_000, ttlSeconds: null }) &&
+    uState.model === "gemini-4-neon" && uState.expiresAtMs === null && uState.realExpiresAtMs === null &&
+    uState.lastKeepaliveUsd === null && uState.prices.write === null && near(uState.prices.read, 0.15e-6));
+  check("usage: explicit null cacheExpiresAt clears expiry even on same model",
+    applyUsage(uState, { model: "gemini-4-neon", cacheExpiresAt: new Date(800_000).toISOString() }, { now: 200_000, ttlSeconds: null }) &&
+    uState.expiresAtMs === 800_000 &&
+    applyUsage(uState, { model: "gemini-4-neon", cacheExpiresAt: null }, { now: 200_000, ttlSeconds: null }) &&
+    uState.expiresAtMs === null);
+
   check("compact: success", compactOutcome({ success: true, tokensRemoved: 10 }) === "compacted");
   check("compact: success removing nothing is not a failure", compactOutcome({ success: true, tokensRemoved: 0 }) === "nothing");
   check("compact: aborted, cancelled, unsuccessful or missing fail",
@@ -1147,6 +1256,15 @@ function selftest() {
     windowed.challenger?.sessions === 1 && near(windowed.challenger.savedUsd, 0.5));
   check("summary: a joined event without an arm still excludes the session",
     !Object.keys(summarize([ev("p1", "joined", {}), ev("p1", "return", { arm: "challenger", keepalives: 1, warm: true, avoidedUsd: 1 })])).length);
+  const twoBreaks = summarize([
+    ev("b1", "joined", { arm: "challenger" }),
+    ev("b1", "break", { breakId: "1" }),
+    ev("b1", "send", { spent: 0, next: 0.05 }),
+    ev("b1", "break", { breakId: "2" }),
+    ev("b1", "send", { spent: 0, next: 0.06 }),
+  ]);
+  check("summary: open break spend flushes when a new break starts without a human return",
+    near(twoBreaks.challenger.spentUsd, 0.11) && twoBreaks.challenger.keepalives === 2);
 
   const span = { fromMs: Date.UTC(2026, 10, 8), toMs: Date.UTC(2026, 11, 8), windowDays: 30 };
   const savings = savingsMessage([
