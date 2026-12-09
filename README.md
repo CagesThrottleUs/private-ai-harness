@@ -161,27 +161,35 @@ warm automatically while you are away:
 
 - **When:** one short message about 30s before the cache expires, whenever the
   main agent is between turns, including while background agents or shells run.
-  Expiry, context size, and prices come from each call's usage event, so it
-  adapts to every model's cache lifetime.
+  Expiry, context size, and prices (including Claude 1-hour `cache_write_1h` and
+  HydraFusion root vs review phases) come from each call's usage event and
+  `session.usage_checkpoint`, so it adapts to every model's cache lifetime.
+  Implicit-cache models that do not report `cacheExpiresAt` (Gemini, Grok, MAI)
+  use `implicitTtlSeconds` (default 600s; `0` disables).
 - **Until:** keepalive spend plus the next keepalive would exceed the smaller of
   your cap (default $1) and what one rebuild would cost extra. Then it compacts
-  and waits. Your next message resets the spend. If a keepalive finds the
-  prompt changed (a new canvas, tool, or instruction) it rebuilds the cache,
-  which your return would have paid anyway; that rebuild is left out of the
-  spend once per away period, and a second one counts in full.
+  while the cache is still warm (whenever a rebuild would cost more than
+  compacting, including when `capUsd` is `0`) and waits. Your next message resets
+  the spend. On an explicit expiry, a keepalive that finds the prompt changed
+  (a new canvas, tool, or instruction) rebuilds the cache and is left out of the
+  spend once per away period; on an estimated implicit TTL, a cold keepalive
+  counts in full so the stop rule trips immediately.
 - **Mid-turn:** no message reaches the model while a tool blocks, so a 10-minute
   build would expire the cache. A main-agent pre-tool hook caps sync `bash`
-  `initial_wait` and `read_bash` `delay` at the time left before expiry minus
-  the lead, and runs a sync `task` subagent in background when the cache has
-  under 10 minutes left. The shell keeps running; each poll is a cache read
-  instead of a rebuild. GPT's 30-minute cache is never capped.
+  `initial_wait`, `read_bash` `delay`, and `read_agent` (`wait: true`) `timeout`
+  at the time left before expiry minus the lead, and runs a sync `task` subagent
+  in background when an explicit cache has under 10 minutes left. The shell keeps
+  running; each poll is a cache read instead of a rebuild. GPT's 30-minute cache
+  is never capped.
 - **`/break:long`:** compact now; keepalives pause until you type again.
 - **`/break:exit`:** compact now and, only once that compaction has completed,
   exit Copilot CLI (a graceful shutdown that saves the session). If the
-  compaction fails, Copilot stays open. Typed mid-turn, it waits for the turn
-  to end.
+  compaction fails, or if you send a new message while compacting, the exit is
+  cancelled and Copilot stays open. Survives extension reloads (such as Copilot
+  CLI's hourly managed-settings refresh) via per-session state bound to the
+  parent CLI process. Typed mid-turn, it waits for the turn to end.
 - **`/compact`:** a successful manual compaction pauses keepalives the same
-  way; automatic compactions don't.
+  way; automatic compactions and keepalive's own compactions don't.
 - **`/break:off`:** no keepalives or wait capping for the rest of the session.
 - **`/break:savings`:** what keepalives saved over the last 30 days (the live
   window), per arm: saved − spent = net, each with the arithmetic behind it
@@ -191,14 +199,17 @@ warm automatically while you are away:
   archive). `/break:cleanup --confirm` erases the archive; the live window is
   kept.
 
-Copilot loads plugin extensions from this checkout, so there is no install step.
+Copilot loads plugin extensions from this checkout (entrypoint in
+`extensions/private-ai-harness-keepalive/extension.mjs`, modular library under
+`extensions/lib/keepalive/`), so there is no install step.
 Compaction is skipped when only keepalives ran since the last one (including
 your own `/compact`), and never starts while another is running. A slow
 compaction is waited out, not failed. If compaction really fails, a timeline
 warning (with a beep) asks you to run `/compact`.
 Disable with `PRIVATE_AI_HARNESS_KEEPALIVE=off`. Tune with
-`PRIVATE_AI_HARNESS_KEEPALIVE_CAP_USD` / `_LEAD_SECONDS` or
-`~/.private-ai-harness/keepalive.json` (`{"capUsd": 1, "leadSeconds": 30}`).
+`PRIVATE_AI_HARNESS_KEEPALIVE_CAP_USD` / `_LEAD_SECONDS` /
+`_IMPLICIT_TTL_SECONDS` or `~/.private-ai-harness/keepalive.json`
+(`{"capUsd": 1, "leadSeconds": 30, "implicitTtlSeconds": 600}`).
 To test on short windows, `_TTL_SECONDS` / `"ttlSeconds": 60` shortens the
 cache lifetime the extension assumes (it never lengthens it).
 Log: `~/.private-ai-harness/keepalive/`, one JSONL file per UTC day, written by

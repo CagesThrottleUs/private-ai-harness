@@ -1,0 +1,824 @@
+// Unit + end-to-end runtime selftest suite for the keepalive extension.
+// Run via: node extensions/private-ai-harness-keepalive/extension.mjs --selftest
+//      or: node extensions/lib/keepalive/selftest.mjs
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { DAY_MS, createNsClock, eventNs, formatBytes, msToNs, nsToMs, openEventLog, parseEvents } from "../event-log.mjs";
+import { COMPACT_INSTRUCTIONS, LIMIT_COMPACT_REASON, NANO_AIU_PER_USD, PROMPT, SOURCE } from "./constants.mjs";
+import {
+  applyUsage,
+  applyUsageCheckpoint,
+  assignArm,
+  callCostUsd,
+  changedSinceCompaction,
+  compactionRecord,
+  compactOutcome,
+  configVersion,
+  decide,
+  effectiveExpiryMs,
+  exitsKeepalive,
+  isCopilotCommand,
+  isHumanMessage,
+  isNonRootUsage,
+  isOwnCompaction,
+  isPassiveUserMessage,
+  loadConfig,
+  nextCostUsd,
+  pausesAfterCompaction,
+  rebuildPrice,
+  rebuiltTokens,
+  returnRecord,
+  settleKeepaliveTurn,
+  shadowKeepalive,
+  shortenBlockingWait,
+  stopLimitUsd,
+  tokenPrices,
+  worthAutoCompacting,
+} from "./policy.mjs";
+import { cleanupMessage, formatSummary, parseFlags, savingsMessage, summarize } from "./report.mjs";
+import { runKeepalive } from "./runtime.mjs";
+
+export async function selftest() {
+  const failures = [];
+  let total = 0;
+  const check = (name, cond) => { total += 1; if (!cond) failures.push(name); };
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  // Opus 5.5 on Copilot, per token: cache read $0.20/M, cache write $5/M (measured 2026-10-30).
+  const detail = (tokenType, tokenCount, usdPerMillion) =>
+    ({ tokenType, tokenCount, batchSize: 1_000_000, costPerBatch: usdPerMillion * NANO_AIU_PER_USD });
+  const usage = { totalNanoAiu: 4_198_960_000, tokenDetails: [detail("input", 4, 4), detail("cache_read", 193_218, 0.2), detail("cache_write", 166, 5), detail("output", 125, 20)] };
+  const prices = tokenPrices(usage);
+
+  // ── Policy & pricing unit tests ──────────────────────────────────────────────
+  check("prices: cache read per token", near(prices.read, 0.2e-6));
+  check("prices: cache write per token", near(prices.write, 5e-6));
+  check("prices: input and output per token", near(prices.input, 4e-6) && near(prices.output, 20e-6));
+  check("prices: missing details give nulls", tokenPrices(undefined).read === null && tokenPrices({}).write === null && tokenPrices({}).output === null);
+  check("cost: totalNanoAiu converts to USD", near(callCostUsd(usage), 0.0419896));
+  check("cost: falls back to token details", Math.abs(callCostUsd({ tokenDetails: usage.tokenDetails }) - 0.0419896) < 1e-5);
+  check("cost: no usage or empty tokenDetails gives null", callCostUsd(undefined) === null && callCostUsd({ tokenDetails: [] }) === null);
+
+  check("limit: rebuild saved below cap", Math.abs(stopLimitUsd({ context: 193_218, prices, capUsd: 1 }) - 0.92745) < 1e-4);
+  check("limit: cap binds for large context", stopLimitUsd({ context: 400_000, prices, capUsd: 1 }) === 1);
+  check("limit: unknown write price gives null", stopLimitUsd({ context: 1000, prices: { read: 1e-7, write: null }, capUsd: 1 }) === null);
+  // Gemini 4 Neon on Copilot: implicit cache reports cache_write = $0, misses billed at input $3/M, read $0.15/M.
+  const implicitPrices = { read: 1.5e-7, write: 0, input: 3e-6, output: 15e-6 };
+  check("limit: implicit cache (write = 0) falls back to input price",
+    near(stopLimitUsd({ context: 200_000, prices: implicitPrices, capUsd: 1 }), 200_000 * 2.85e-6) &&
+    stopLimitUsd({ context: 365_392, prices: implicitPrices, capUsd: 1 }) === 1 &&
+    stopLimitUsd({ context: 1000, prices: { read: 1.5e-7, write: 0, input: null }, capUsd: 1 }) === null &&
+    stopLimitUsd({ context: 1000, prices: { read: 3e-6, write: 0, input: 3e-6 }, capUsd: 1 }) === 0);
+  check("next: uses last keepalive cost", nextCostUsd({ context: 1, prices, lastKeepaliveUsd: 0.05 }) === 0.05);
+  check("next: estimates from context first", near(nextCostUsd({ context: 100_000, prices, lastKeepaliveUsd: null }), 0.02));
+
+  const usage1h = {
+    tokenDetails: [detail("input", 4, 4), detail("cache_read", 0, 0.2), detail("cache_write", 0, 5), detail("cache_write_1h", 137_845, 8), detail("output", 3_026, 20)],
+  };
+  check("prices: Claude 1h cache_write_1h supersedes 5m cache_write", near(tokenPrices(usage1h).write, 8e-6));
+  const grokPrices = tokenPrices({ tokenDetails: [detail("input", 901, 2), detail("cache_read", 2_432, 0.5), detail("output", 30, 6)] });
+  check("prices: Grok omits cache_write, rebuildPrice falls back to input",
+    grokPrices.write === null && near(rebuildPrice(grokPrices), 2e-6) &&
+    near(stopLimitUsd({ context: 200_000, prices: grokPrices, capUsd: 1 }), 0.3) &&
+    rebuiltTokens({ inputTokens: 3_333, cacheReadTokens: 2_432, cacheWriteTokens: 0 }, grokPrices) === 901);
+  check("worthAutoCompacting: skips tiny chats where summary costs more than rebuild, allows substantial contexts",
+    !worthAutoCompacting({ context: 5_000, prices }) && worthAutoCompacting({ context: 100_000, prices }));
+
+  const base = { now: 1_000_000, expiresAtMs: 1_020_000, handledExpiryMs: null, betweenTurns: true, lastTurnEnd: 700_000,
+    leadMs: 30_000, spent: 0, next: 0.04, limit: 0.93, paused: false, off: false, sending: false };
+  check("decide: send inside the lead window", decide(base) === "send");
+  check("decide: wait before the lead window", decide({ ...base, expiresAtMs: 1_100_000 }) === "wait");
+  check("decide: wait mid-turn", decide({ ...base, betweenTurns: false }) === "wait");
+  check("decide: wait right after a turn ends", decide({ ...base, lastTurnEnd: 995_000 }) === "wait");
+  check("decide: stop when the next keepalive passes the limit", decide({ ...base, spent: 0.9 }) === "stop");
+  check("decide: missed after expiry", decide({ ...base, now: 1_020_000 }) === "missed");
+  check("decide: no-price without a limit", decide({ ...base, limit: null }) === "no-price");
+  check("decide: each expiry handled once", decide({ ...base, handledExpiryMs: 1_020_000 }) === "wait");
+  check("decide: paused, off and sending wait",
+    ["paused", "off", "sending"].every((k) => decide({ ...base, [k]: true }) === "wait"));
+  check("decide: expiry passing while paused or off is logged as lapsed",
+    ["paused", "off"].every((k) => decide({ ...base, now: 1_020_000, [k]: true }) === "lapsed"));
+  check("decide: lapsed waits for the turn to end and fires once per expiry",
+    decide({ ...base, now: 1_020_000, paused: true, betweenTurns: false }) === "wait" &&
+    decide({ ...base, now: 1_020_000, paused: true, handledExpiryMs: 1_020_000 }) === "wait" &&
+    decide({ ...base, now: 1_020_000, sending: true }) === "wait");
+
+  let spent = 0;
+  let sends = 0;
+  while (decide({ ...base, spent, next: 0.042, limit: 0.92745 }) === "send") { spent += 0.042; sends += 1; }
+  check("ski rental: 22 keepalives at 193k context, then stop", sends === 22);
+
+  // Real sequence (2026-12-08): a canvas extension changed the system prompt, so the
+  // first keepalive at 250k context read 52,738 and wrote 197,143 tokens ($0.997).
+  const coldTurn = { turnUsd: 0.9974586, readTokens: 52_738, writeTokens: 197_143 };
+  const forgiven = settleKeepaliveTurn({ ...coldTurn, forgivenUsd: 0 });
+  const warmNext = nextCostUsd({ context: 249_885, prices, lastKeepaliveUsd: forgiven.lastKeepaliveUsd });
+  check("rebuild: a cold keepalive is forgiven and the next is estimated as a warm read",
+    forgiven.forgivenUsd === coldTurn.turnUsd && near(warmNext, 249_885 * 0.2e-6) &&
+    decide({ ...base, spent: coldTurn.turnUsd - forgiven.forgivenUsd, next: warmNext, limit: 1 }) === "send");
+  const again = settleKeepaliveTurn({ ...coldTurn, forgivenUsd: forgiven.forgivenUsd });
+  check("rebuild: a second cold keepalive counts in full and stops",
+    again.forgivenUsd === coldTurn.turnUsd && again.lastKeepaliveUsd === coldTurn.turnUsd &&
+    decide({ ...base, spent: 2 * coldTurn.turnUsd - again.forgivenUsd, next: again.lastKeepaliveUsd, limit: 1 }) === "stop");
+  check("rebuild: a warm keepalive's cost is the next estimate",
+    settleKeepaliveTurn({ turnUsd: 0.05, readTokens: 249_000, writeTokens: 400, forgivenUsd: 0 }).lastKeepaliveUsd === 0.05);
+  check("implicit rebuild: cold keepalive on implicit TTL is NOT forgiven so stop rule trips",
+    settleKeepaliveTurn({ turnUsd: 1.1, readTokens: 0, writeTokens: 350_000, forgivenUsd: 0, explicitExpiry: false }).forgivenUsd === 0 &&
+    settleKeepaliveTurn({ turnUsd: 1.1, readTokens: 0, writeTokens: 350_000, forgivenUsd: 0, explicitExpiry: false }).lastKeepaliveUsd === 1.1);
+
+  // Control arm over time.
+  let sim = { ...base, expiresAtMs: 1_300_000, spent: 0, count: 0, keepaliveTurnUsd: 0, lastKeepaliveUsd: null };
+  let shadowSends = 0;
+  let outcome = "wait";
+  for (let now = base.now; now < base.now + 6 * 3600_000 && outcome !== "stop"; now += 1000) {
+    const next = nextCostUsd({ context: 193_218, prices, lastKeepaliveUsd: sim.lastKeepaliveUsd });
+    outcome = decide({ ...sim, now, next, limit: 0.92745 });
+    if (outcome === "wait") continue;
+    sim.handledExpiryMs = sim.expiresAtMs;
+    if (outcome !== "send") continue;
+    sim = { ...sim, count: sim.count + 1, ...shadowKeepalive({ spent: sim.spent, next, now, ttlMs: 300_000 }) };
+    shadowSends += 1;
+  }
+  check("shadow: re-arms on its own simulated expiry and stops where the real run would",
+    outcome === "stop" && shadowSends === Math.floor(0.92745 / (193_218 * 0.2e-6)));
+
+  check("human: typed message", isHumanMessage({ content: "hi" }) && isHumanMessage({ source: "user", content: "hi" }));
+  check("human: keepalive is not human", !isHumanMessage({ source: SOURCE, content: PROMPT }));
+  check("human: autopilot continuation is not human", !isHumanMessage({ isAutopilotContinuation: true, content: "x" }));
+  check("human: system source is not human", !isHumanMessage({ source: "system", content: "x" }));
+  check("passive user messages: memory injection and steering system notices ignored",
+    isPassiveUserMessage({ source: "memory", content: "" }) &&
+    isPassiveUserMessage({ source: "system", delivery: "steering", content: "x" }) &&
+    !isPassiveUserMessage({ source: "user", content: "hi" }) &&
+    !isPassiveUserMessage({ source: "autopilot", isAutopilotContinuation: true }));
+
+  check("keepalive exit: background notifications and non-task_complete tools interrupt keepalive",
+    exitsKeepalive({ type: "system.notification", data: { kind: { type: "shell_completed" } } }) &&
+    exitsKeepalive({ type: "system.notification", data: { kind: { type: "agent_idle" } } }) &&
+    exitsKeepalive({ type: "tool.execution_start", data: { toolName: "read_bash" } }) &&
+    !exitsKeepalive({ type: "system.notification", data: { kind: { type: "instruction_discovered" } } }) &&
+    !exitsKeepalive({ type: "tool.execution_start", data: { toolName: "task_complete" } }) &&
+    !exitsKeepalive({ type: "assistant.message", data: {} }));
+
+  const uState = {
+    model: "claude-opus-5.5", context: 200_000, expiresAtMs: 500_000, realExpiresAtMs: 500_000,
+    ttlMs: 300_000, handledExpiryMs: 500_000, lastKeepaliveUsd: 0.05, prices: { ...prices }, modelCache: {},
+  };
+  check("usage: compaction usage does not overwrite context or expiry",
+    !applyUsage(uState, { interactionType: "conversation-compaction", inputTokens: 600_000, cacheExpiresAt: new Date(900_000).toISOString() }, { now: 200_000, ttlSeconds: null }) &&
+    uState.context === 200_000 && uState.expiresAtMs === 500_000);
+  check("usage: model switch to Gemini clears stale Claude expiry, prices and lastKeepaliveUsd",
+    applyUsage(uState, {
+      model: "gemini-4-neon", inputTokens: 180_000, cacheExpiresAt: null,
+      copilotUsage: { tokenDetails: [detail("cache_read", 100_000, 0.15), detail("input", 80_000, 3)] },
+    }, { now: 200_000, ttlSeconds: null }) &&
+    uState.model === "gemini-4-neon" && uState.expiresAtMs === null && uState.realExpiresAtMs === null &&
+    uState.lastKeepaliveUsd === null && uState.prices.write === null && near(uState.prices.read, 0.15e-6));
+  check("usage: explicit null cacheExpiresAt clears expiry even on same model",
+    applyUsage(uState, { model: "gemini-4-neon", cacheExpiresAt: new Date(800_000).toISOString() }, { now: 200_000, ttlSeconds: null }) &&
+    uState.expiresAtMs === 800_000 &&
+    applyUsage(uState, { model: "gemini-4-neon", cacheExpiresAt: null }, { now: 200_000, ttlSeconds: null }) &&
+    uState.expiresAtMs === null);
+  check("usage checkpoint: modelCacheState updates active and stored models",
+    applyUsageCheckpoint(uState, { modelCacheState: [{ modelId: "gemini-4-neon", cacheExpiresAt: new Date(950_000).toISOString() }, { modelId: "gpt-6.2-sol", cacheExpiresAt: new Date(2_000_000).toISOString() }] }, { now: 200_000, ttlSeconds: null }) &&
+    uState.expiresAtMs === 950_000 && uState.modelCache["gpt-6.2-sol"]?.expiresAtMs === 2_000_000);
+  check("fusion non-root usage: review scope / critic / judge / auxiliary interactionTypes ignored",
+    isNonRootUsage({ interactionType: "conversation-agent", fusion: { conversationScope: "review", phaseKind: "critic" } }) &&
+    isNonRootUsage({ interactionType: "conversation-agent", fusion: { phaseKind: "judge" } }) &&
+    isNonRootUsage({ interactionType: "title-generation" }) &&
+    !isNonRootUsage({ interactionType: "conversation-agent", fusion: { conversationScope: "root", phaseKind: "primary" } }));
+
+  check("compact: success", compactOutcome({ success: true, tokensRemoved: 10 }) === "compacted");
+  check("compact: success removing nothing is not a failure", compactOutcome({ success: true, tokensRemoved: 0 }) === "nothing");
+  check("compact: aborted, cancelled, unsuccessful or missing fail",
+    [{ success: true, aborted: true, tokensRemoved: 1 }, { success: true, cancelled: true, tokensRemoved: 1 },
+      { success: false, tokensRemoved: 5 }, undefined].every((r) => compactOutcome(r) === "failed"));
+
+  const replay = (events, from = true) => events.reduce((c, ev) => changedSinceCompaction(c, ev), from);
+  const done = { type: "session.compaction_complete", data: { success: true } };
+  const keepaliveTurn = { type: "assistant.turn_start", inKeepalive: true };
+  const realTurn = { type: "assistant.turn_start", inKeepalive: false };
+  check("changed: unknown history counts as changed", replay([]));
+  check("changed: manual /compact then keepalives only → skip", !replay([done, keepaliveTurn, keepaliveTurn]));
+  check("changed: real turn after compaction → compact", replay([done, keepaliveTurn, realTurn]));
+  check("changed: failed compaction keeps it", replay([{ type: "session.compaction_complete", data: { success: false } }]));
+
+  const complete = (data) => ({ type: "session.compaction_complete", data });
+  check("pause: successful manual /compact pauses", pausesAfterCompaction(complete({ success: true, trigger: "manual" })));
+  check("pause: automatic, failed, untagged or own compactions don't",
+    ["threshold", "context_limit_retry", "memory_pressure", "model_switch", undefined]
+      .every((trigger) => !pausesAfterCompaction(complete({ success: true, trigger }))) &&
+    !pausesAfterCompaction(complete({ success: false, trigger: "manual" })) &&
+    !pausesAfterCompaction({ type: "session.compaction_start", data: { trigger: "manual" } }) &&
+    isOwnCompaction({ customInstructions: COMPACT_INSTRUCTIONS }, {}) &&
+    !pausesAfterCompaction({ ...complete({ success: true, trigger: "manual", customInstructions: COMPACT_INSTRUCTIONS }), own: true }));
+
+  const cfg = loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_CAP_USD: "0.5" }, '{"capUsd": 2, "leadSeconds": 60}');
+  check("config: env beats file, file beats default", cfg.capUsd === 0.5 && cfg.leadSeconds === 60 && cfg.enabled);
+  check("config: invalid values fall back", loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_LEAD_SECONDS: "0" }, "not json").leadSeconds === 30);
+  check("config: ttl override from env or file, unset by default",
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_TTL_SECONDS: "60" }).ttlSeconds === 60 &&
+    loadConfig({}, '{"ttlSeconds": 90}').ttlSeconds === 90 && loadConfig({}).ttlSeconds === null);
+  check("config: implicitTtlSeconds defaults to 600 and supports 0 to disable",
+    loadConfig({}).implicitTtlSeconds === 600 && loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_IMPLICIT_TTL_SECONDS: "0" }).implicitTtlSeconds === 0 &&
+    loadConfig({}, '{"implicitTtlSeconds": 900}').implicitTtlSeconds === 900);
+
+  check("ttl: override shortens expiry", effectiveExpiryMs(300_000, 0, 60) === 60_000);
+  check("ttl: override never lengthens expiry", effectiveExpiryMs(30_000, 0, 60) === 30_000);
+  check("ttl: unset keeps real expiry", effectiveExpiryMs(300_000, 0, null) === 300_000);
+
+  const claude = { remainingMs: 290_000, leadMs: 30_000 };
+  const rb = shortenBlockingWait({ ...claude, toolName: "read_bash", toolArgs: { shellId: "1", delay: 600 } });
+  check("clamp: read_bash delay capped at expiry − lead",
+    rb?.kind === "clamp" && rb.args.delay === 260 && rb.args.shellId === "1");
+  const sb = shortenBlockingWait({ ...claude, toolName: "bash", toolArgs: { command: "x", initial_wait: 600 } });
+  check("clamp: sync bash initial_wait capped", sb?.args.initial_wait === 260 && sb.args.command === "x");
+  check("clamp: explicit sync bash capped", shortenBlockingWait({ ...claude, toolName: "bash", toolArgs: { mode: "sync", initial_wait: 600 } })?.args.initial_wait === 260);
+  check("clamp: waits inside the limit untouched",
+    shortenBlockingWait({ ...claude, toolName: "read_bash", toolArgs: { delay: 260 } }) === null &&
+    shortenBlockingWait({ ...claude, toolName: "bash", toolArgs: { command: "x" } }) === null);
+  check("clamp: async bash untouched", shortenBlockingWait({ ...claude, toolName: "bash", toolArgs: { mode: "async", initial_wait: 600 } }) === null);
+  check("clamp: GPT 30-minute cache never caps a 600s wait",
+    shortenBlockingWait({ remainingMs: 1_790_000, leadMs: 30_000, toolName: "read_bash", toolArgs: { delay: 600 } }) === null);
+  check("clamp: expired or nearly expired cache untouched",
+    shortenBlockingWait({ ...claude, remainingMs: 0, toolName: "read_bash", toolArgs: { delay: 600 } }) === null &&
+    shortenBlockingWait({ ...claude, remainingMs: 50_000, toolName: "bash", toolArgs: { initial_wait: 600 } }) === null);
+  check("clamp: read_bash may go below bash's 30s minimum",
+    shortenBlockingWait({ ...claude, remainingMs: 40_000, toolName: "read_bash", toolArgs: { delay: 600 } })?.args.delay === 10);
+  check("clamp: read_agent caps wait=true timeout, ignores wait=false/omitted",
+    shortenBlockingWait({ ...claude, toolName: "read_agent", toolArgs: { agent_id: "a", wait: true, timeout: 600 } })?.args.timeout === 260 &&
+    shortenBlockingWait({ ...claude, toolName: "read_agent", toolArgs: { agent_id: "a", wait: false, timeout: 600 } }) === null &&
+    shortenBlockingWait({ ...claude, toolName: "read_agent", toolArgs: { agent_id: "a" } }) === null);
+  check("clamp: other tools and missing args untouched",
+    shortenBlockingWait({ ...claude, toolName: "view", toolArgs: { delay: 600 } }) === null &&
+    shortenBlockingWait({ ...claude, toolName: "read_bash", toolArgs: undefined }) === null);
+
+  const tk = shortenBlockingWait({ ...claude, toolName: "task", toolArgs: { name: "a", prompt: "p" } });
+  check("task: sync subagent moved to background on a short cache",
+    tk?.kind === "to-background" && tk.args.mode === "background" && tk.args.prompt === "p");
+  check("task: background subagent untouched", shortenBlockingWait({ ...claude, toolName: "task", toolArgs: { mode: "background" } }) === null);
+  check("task: long cache keeps sync", shortenBlockingWait({ remainingMs: 1_790_000, leadMs: 30_000, toolName: "task", toolArgs: { mode: "sync" } }) === null);
+  check("task: estimated implicit TTL keeps sync",
+    shortenBlockingWait({ remainingMs: 500_000, leadMs: 30_000, toolName: "task", toolArgs: { mode: "sync" }, implicitExpiry: true }) === null);
+
+  check("config: kill switch", !loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE: "OFF" }).enabled);
+  check("config: arm defaults to challenger, env beats file, unknown falls back",
+    loadConfig({}).arm === "challenger" && loadConfig({}, '{"arm": "control"}').arm === "control" &&
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "Challenger" }, '{"arm": "control"}').arm === "challenger" &&
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "treatment" }).arm === "challenger");
+  check("config: arm source says why",
+    loadConfig({}).armSource === "default" && loadConfig({}, '{"arm": "control"}').armSource === "file" &&
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "control" }, '{"arm": "random"}').armSource === "env" &&
+    loadConfig({ PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "treatment" }).armSource === "default");
+  const random = loadConfig({}, '{"arm": "Random"}');
+  check("arm: random flips the logged coin; fixed arms log no coin",
+    random.arm === "random" &&
+    assignArm(random, 0.2).arm === "challenger" && assignArm(random, 0.7).arm === "control" &&
+    assignArm(random, 0.7).coin === 0.7 && assignArm(random, 0.7).requestedArm === "random" &&
+    assignArm(loadConfig({}), 0.7).arm === "challenger" && assignArm(loadConfig({}), 0.7).coin === null);
+  check("config version: stable for the same settings, changes with any decision setting",
+    configVersion(loadConfig({})) === configVersion(loadConfig({}, "{}")) &&
+    configVersion(loadConfig({})) !== configVersion(loadConfig({}, '{"capUsd": 2}')) &&
+    configVersion(loadConfig({})) !== configVersion(loadConfig({}, '{"arm": "control"}')));
+
+  const compaction = compactionRecord({
+    success: true, trigger: "manual", tokensRemoved: 300_000, preCompactionTokens: 330_000, postCompactionTokens: 30_000,
+    compactionTokensUsed: { model: "claude-opus-5.5", inputTokens: 332_798, outputTokens: 4_870, cacheReadTokens: 330_920,
+      cacheWriteTokens: 1_874, copilotUsage: { totalNanoAiu: 17_297_000_000, tokenDetails: [] } },
+  });
+  check("compaction: real cost, model and tokens from the event",
+    near(compaction.costUsd, 0.17297) && compaction.model === "claude-opus-5.5" && compaction.outputTokens === 4_870 &&
+    compaction.trigger === "manual" && compaction.success && compaction.postCompactionTokens === 30_000);
+  check("compaction: no usage gives a null cost", compactionRecord({ success: false }).costUsd === null);
+
+  const away = { arm: "challenger", awayMs: 600_000, keepalives: 2, keepaliveUsd: 0.08, stopped: false };
+  const warmRet = returnRecord({ away, prices, usage: { model: "m", cacheReadTokens: 200_000, cacheWriteTokens: 500, copilotUsage: usage } });
+  check("return: warm when reads dominate; avoided rebuild at the price spread",
+    warmRet.warm === true && near(warmRet.avoidedUsd, 200_000 * 4.8e-6) && warmRet.model === "m" && warmRet.keepalives === 2);
+  check("return: logs all four token prices", near(warmRet.prices.input, 4e-6) && near(warmRet.prices.output, 20e-6));
+  const coldRet = returnRecord({ away, prices, usage: { cacheReadTokens: 3_000, cacheWriteTokens: 200_000 } });
+  check("return: cold when writes dominate; rebuild paid", coldRet.warm === false && near(coldRet.rebuildUsd, 200_000 * 4.8e-6));
+  check("return: no cache tokens or prices give nulls",
+    returnRecord({ away, prices: { read: null, write: null }, usage: {} }).warm === null &&
+    returnRecord({ away, prices: { read: null, write: null }, usage: {} }).avoidedUsd === null);
+  const implicitWarm = returnRecord({ away, prices: implicitPrices, usage: { model: "gemini-4-neon", inputTokens: 365_683, cacheReadTokens: 363_343, cacheWriteTokens: 0 } });
+  check("return: implicit cache warm uses input − read spread and preserves raw cacheWriteTokens",
+    implicitWarm.warm === true && implicitWarm.cacheWriteTokens === 0 &&
+    near(implicitWarm.avoidedUsd, 363_343 * 2.85e-6) && near(implicitWarm.rebuildUsd, 2_340 * 2.85e-6));
+  const implicitCold = returnRecord({ away, prices: implicitPrices, usage: { model: "gemini-4-neon", inputTokens: 365_683, cacheReadTokens: 0, cacheWriteTokens: 0 } });
+  check("return: implicit cache cold detects uncached inputTokens as rebuild",
+    implicitCold.warm === false && implicitCold.avoidedUsd === 0 && near(implicitCold.rebuildUsd, 365_683 * 2.85e-6));
+  check("return: implicit cache with no token counts gives warm null",
+    returnRecord({ away, prices: implicitPrices, usage: {} }).warm === null);
+  check("rebuilt: implicit cache cold keepalive counts uncached inputTokens",
+    rebuiltTokens({ inputTokens: 250_000, cacheReadTokens: 50_000, cacheWriteTokens: 0 }, implicitPrices) === 200_000 &&
+    rebuiltTokens({ inputTokens: 250_000, cacheReadTokens: 50_000, cacheWriteTokens: 10_000 }, prices) === 10_000);
+
+  // ── Report & formatting unit tests ───────────────────────────────────────────
+  const ev = (session, kind, extra = {}) => ({ session, kind, at: "2026-11-01T00:00:00.000Z", ...extra });
+  const sum = summarize([
+    ev("c1", "joined", { arm: "challenger" }),
+    ev("c1", "send", { spent: 0, next: 0.04 }),
+    ev("c1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.9, at: "2026-11-08T00:00:00.000Z" }),
+    ev("c1", "return", { keepalives: 0, keepaliveUsd: 0, warm: true, avoidedUsd: 0.5 }),
+    ev("c1", "send", { spent: 0, next: 0.05 }),
+    ev("c1", "compaction", { reason: LIMIT_COMPACT_REASON, costUsd: 0.02 }),
+    ev("c1", "compaction", { reason: "break:long", costUsd: 0.5 }),
+    ev("c1", "compaction", { reason: null, costUsd: 0.5 }),
+    ev("k1", "joined", { arm: "control" }),
+    ev("k1", "shadow-send", { spent: 0, next: 0.04 }),
+    ev("k1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: false, rebuildUsd: 0.9, stopped: false }),
+    ev("k1", "return", { keepalives: 3, keepaliveUsd: 0.12, warm: false, rebuildUsd: 0.9, stopped: true }),
+    ev("t1", "joined", { arm: "challenger", ttlSeconds: 60 }),
+    ev("t1", "return", { keepalives: 1, keepaliveUsd: 1, warm: true, avoidedUsd: 9 }),
+    ev("t2", "joined", { arm: "challenger" }),
+    ev("t2", "joined", { arm: "challenger", ttlSeconds: 30 }),
+    ev("t2", "return", { keepalives: 1, keepaliveUsd: 1, warm: true, avoidedUsd: 9 }),
+    ev("old", "send", { spent: 0, next: 1 }),
+  ]);
+  check("summary: challenger credits only keepalive-attributed warm returns; open run and limit compactions spent",
+    near(sum.challenger.savedUsd, 0.9) && near(sum.challenger.spentUsd, 0.11) && near(sum.challenger.compactionUsd, 0.02) &&
+    sum.challenger.attributed === 1 && near(sum.challenger.netUsdPerWeek, 0.79));
+  check("summary: control projects cold rebuilds the shadow run would have kept warm",
+    near(sum.control.savedUsd, 0.9) && near(sum.control.spentUsd, 0.16) && sum.control.attributedMisses === 1 && sum.control.cold === 2);
+  check("summary: test-TTL (on any joined event) and pre-measurement sessions excluded", sum.challenger.sessions === 1 && Object.keys(sum).length === 2);
+  const windowed = summarize([ev("w1", "return", { arm: "challenger", keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.5 })]);
+  check("summary: a session whose joined event aged out takes its arm from its events",
+    windowed.challenger?.sessions === 1 && near(windowed.challenger.savedUsd, 0.5));
+  check("summary: a joined event without an arm still excludes the session",
+    !Object.keys(summarize([ev("p1", "joined", {}), ev("p1", "return", { arm: "challenger", keepalives: 1, warm: true, avoidedUsd: 1 })])).length);
+  const twoBreaks = summarize([
+    ev("b1", "joined", { arm: "challenger" }),
+    ev("b1", "break", { breakId: "1" }),
+    ev("b1", "send", { spent: 0, next: 0.05 }),
+    ev("b1", "rebuilt", { costUsd: 0.95 }),
+    ev("b1", "break", { breakId: "2" }),
+    ev("b1", "send", { spent: 0, next: 0.06 }),
+    ev("b1", "stop", { spent: 0.08 }),
+  ]);
+  check("summary: open break spend refines on rebuilt/stop and flushes on next break",
+    near(twoBreaks.challenger.spentUsd, 1.03) && twoBreaks.challenger.keepalives === 2);
+
+  const span = { fromMs: Date.UTC(2026, 10, 8), toMs: Date.UTC(2026, 11, 8), windowDays: 30 };
+  const savings = savingsMessage([
+    ev("c1", "joined", { arm: "challenger" }),
+    ev("c1", "send", { spent: 0, next: 0.04 }),
+    ev("c1", "return", { keepalives: 1, keepaliveUsd: 0.04, warm: true, avoidedUsd: 0.9 }),
+  ], span);
+  const savingsLines = savings.split("\n");
+  check("savings: title, net headline, then a blank line before each section",
+    savingsLines[0] === "savings over the last 30 days (2026-11-08 → 2026-12-08)" && savingsLines[1] === "" &&
+    savingsLines[2] === "  Net saved by keepalives  $0.86" && savingsLines[3] === "" &&
+    savingsLines[4].startsWith("challenger arm · keepalives sent · 1 session ·") && savings.includes("\n\nHow this is calculated\n"));
+  check("savings: each total shows its arithmetic, values right-aligned in one column",
+    /  Saved {2,}\$0\.90 {4}1 return × \$0\.900 average rebuild avoided/.test(savings) &&
+    /  Spent {2,}− \$0\.04 {4}1 keepalive × \$0\.040 = \$0\.04$/m.test(savings) &&
+    /  Net {2,}= \$0\.86$/m.test(savings) &&
+    new Set(["Saved", "Spent", "Net"].map((l) => savingsLines.find((x) => x.startsWith(`  ${l}  `)).indexOf("$0."))).size === 1 &&
+    savingsLines.every((l) => !/^ {4}|^\s*[-+*] |^\w+:/.test(l)));
+  check("savings: a net loss reads as a cost, never a negative saving",
+    formatSummary({ challenger: { ...summarize([ev("x", "joined", { arm: "challenger" }), ev("x", "send", { spent: 0, next: 0.5 })]).challenger } }, "t")
+      .includes("Net cost by keepalives  $0.50"));
+  check("savings: empty window says so", savingsMessage([], span).endsWith("No measured sessions yet."));
+
+  const flagsOf = parseFlags("  --confirm  extra ", ["--confirm"]);
+  check("flags: known flags and leftovers split", flagsOf.flags.has("--confirm") && flagsOf.unknown.join() === "extra" &&
+    parseFlags(undefined, ["--confirm"]).flags.size === 0);
+  check("exit: only Copilot CLI is signalled",
+    ["copilot", "/opt/homebrew/bin/copilot\n", "COPILOT.EXE"].every(isCopilotCommand) &&
+    !["node", "bash", "copilot-voice", "", undefined].some(isCopilotCommand));
+  check("bytes: human sizes", formatBytes(512) === "512 B" && formatBytes(1536) === "1.5 KiB" && formatBytes(3 * 1024 ** 2) === "3.0 MiB");
+
+  const section = (files, bytes, events, from = null, to = null) => ({ files, bytes, events, from, to });
+  const usageOf = (archive) => ({ windowDays: 30, live: section(2, 2048, 10, "2026-11-20", "2026-12-08"), archive });
+  const ask = cleanupMessage({ usage: usageOf(section(3, 4096, 1200, "2026-09-01", "2026-10-30")), where: "~/log" });
+  const askLines = ask.split("\n");
+  check("cleanup: title, blank line, aligned table with a total, blank line, next step",
+    askLines[0] === "event log on disk · ~/log" && askLines[1] === "" && askLines[5] === "" &&
+    /^  Live window {2,}2\.0 KiB {2,}10 events {2,}2 days {4}2026-11-20 → 2026-12-08 · last 30 days, always kept$/.test(askLines[2]) &&
+    /^  Archive {2,}4\.0 KiB {2,}1,200 events {2,}3 days {4}2026-09-01 → 2026-10-30 · older than 30 days$/.test(askLines[3]) &&
+    /^  Total {2,}6\.0 KiB {2,}1,210 events {2,}5 days$/.test(askLines[4]) &&
+    new Set(askLines.slice(2, 5).map((l) => l.indexOf("KiB"))).size === 1 &&
+    askLines[6] === "To erase the archive (4.0 KiB, 1,200 events), run `/break:cleanup --confirm`. This cannot be undone; the live window is kept.");
+  check("cleanup: reports what --confirm freed, or why nothing was",
+    cleanupMessage({ usage: usageOf(section(0, 0, 0)), freed: section(3, 4096, 12, "2026-09-01", "2026-10-30") })
+      .endsWith("Erased the archive and freed 4.0 KiB: 12 events from 3 days (2026-09-01 → 2026-10-30).") &&
+    cleanupMessage({ usage: usageOf(section(0, 0, 0)) }).includes("Archive  ") &&
+    cleanupMessage({ usage: usageOf(section(0, 0, 0)) }).endsWith("The archive is empty, so there is nothing to erase.") &&
+    cleanupMessage({ usage: usageOf(section(1, 1, 1, "2026-09-01", "2026-09-01")), busy: true }).includes("nothing was erased") &&
+    ask.split("\n").every((l) => !/^ {4}|^\s*[-+*] |^\w+:/.test(l)));
+
+  // ── Event-log store tests ────────────────────────────────────────────────────
+  const fixed = createNsClock({ nowMs: () => Date.UTC(2026, 0, 1, 0, 0, 0, 1), hrtime: () => 5n });
+  check("clock: ns since 2026-01-01, strictly increasing within a millisecond",
+    fixed() === 1_000_005n && fixed() === 1_000_006n && fixed() === 1_000_007n);
+  const lateNs = msToNs(Date.UTC(2026, 11, 8));
+  check("clock: December values pass Number's exact range, so ns is a string",
+    lateNs > BigInt(Number.MAX_SAFE_INTEGER) && nsToMs(lateNs) === Date.UTC(2026, 11, 8) &&
+    eventNs({ at: "2026-12-08T00:00:00.000Z" }) === lateNs && eventNs({ ns: "42" }) === 42n && eventNs({}) === null);
+
+  const scratch = mkdtempSync(join(tmpdir(), "keepalive-selftest-"));
+  try {
+    const today = Date.UTC(2026, 11, 8, 12);
+    const daysAgo = (n) => today - n * DAY_MS;
+    let fakeNow = today;
+    const legacyFile = join(scratch, "legacy.jsonl");
+    writeFileSync(legacyFile, [
+      JSON.stringify({ at: "marker", kind: "m0" }),
+      JSON.stringify({ at: new Date(daysAgo(35)).toISOString(), session: "old", kind: "joined" }),
+      "not json",
+      JSON.stringify({ at: "marker", kind: "m1" }),
+      JSON.stringify({ at: new Date(daysAgo(2)).toISOString(), session: "old", kind: "send" }),
+    ].join("\n") + "\n");
+    const dir = join(scratch, "log");
+    const store = openEventLog({ dir, windowDays: 30, legacyFile, clock: createNsClock({ nowMs: () => fakeNow }), nowMs: () => fakeNow });
+    const appendAt = (ms, kind) => { fakeNow = ms; const e = store.append({ session: "s", kind }); fakeNow = today; return e; };
+    const first = appendAt(daysAgo(40), "a40");
+    appendAt(daysAgo(31.6), "a31");
+    appendAt(daysAgo(29), "a29");
+    appendAt(today, "a0");
+    check("store: appended events lead with ns and at, filed by UTC day",
+      Object.keys(first).slice(0, 3).join() === "ns,at,session" && typeof first.ns === "string" &&
+      existsSync(join(store.liveDir, `${new Date(daysAgo(40)).toISOString().slice(0, 10)}.jsonl`)));
+    const day29 = join(store.liveDir, `${new Date(daysAgo(29)).toISOString().slice(0, 10)}.jsonl`);
+    writeFileSync(day29, readFileSync(day29, "utf8") + JSON.stringify({ ns: msToNs(daysAgo(29.4)).toString(), kind: "late" }) + "\n");
+
+    const rotated = store.rotate();
+    const kinds = (events) => events.map((e) => e.kind).join();
+    const day35 = parseEvents(readFileSync(join(store.archiveDir, `${new Date(daysAgo(35)).toISOString().slice(0, 10)}.jsonl`), "utf8"));
+    check("rotate: days older than the window move to the archive; legacy log folded in and removed",
+      !rotated.busy && rotated.value.archivedDays === 3 && rotated.value.migrated === 4 && !existsSync(legacyFile) &&
+      kinds(day35) === "m0,joined,m1");
+    check("migrate: undated markers keep their place and their text",
+      day35[0].ns === day35[1].ns && day35[2].ns === day35[1].ns && day35[0].atText === "marker" && day35[1].atText === undefined);
+    check("rotate: live keeps the window, closed days sorted",
+      kinds(store.read({ archive: false })) === "late,a29,send,a0" &&
+      readFileSync(day29, "utf8").indexOf('"late"') < readFileSync(day29, "utf8").indexOf('"a29"'));
+    check("read: archive and live merged in ns order; sinceMs trims to the window",
+      kinds(store.read()) === "a40,m0,joined,m1,a31,late,a29,send,a0" &&
+      kinds(store.read({ sinceMs: daysAgo(30), archive: false })) === "late,a29,send,a0");
+    check("rotate: idempotent", store.rotate().value.archivedDays === 0);
+
+    const day40 = `${new Date(daysAgo(40)).toISOString().slice(0, 10)}.jsonl`;
+    writeFileSync(join(store.liveDir, day40), readFileSync(join(store.archiveDir, day40), "utf8"));
+    store.rotate();
+    check("rotate: re-archiving a day never duplicates its events", kinds(store.read()).split(",").filter((k) => k === "a40").length === 1);
+
+    mkdirSync(join(dir, ".lock"));
+    check("lock: a held lock makes rotate and cleanup report busy, erasing nothing",
+      store.rotate().busy === true && store.clearArchive().busy === true && store.usage().archive.files === 3);
+    rmSync(join(dir, ".lock"), { recursive: true });
+
+    const before = store.usage();
+    const freed = store.clearArchive();
+    check("usage: counts files, events and bytes per section",
+      before.archive.files === 3 && before.archive.events === 5 && before.archive.bytes > 0 && before.live.events === 4);
+    check("cleanup: erases the archive only and reports what it freed",
+      !freed.busy && freed.value.bytes === before.archive.bytes && freed.value.events === 5 &&
+      store.usage().archive.files === 0 && kinds(store.read()) === "late,a29,send,a0");
+
+    // ── End-to-end runtime integration tests (fake session + real state files) ──
+    const makeFakeHost = (sid, { persisted = [], processing = false, compactImpl = null } = {}) => {
+      const bus = new EventEmitter();
+      const notes = [];
+      const sent = [];
+      let commands = {};
+      let hooks = {};
+      const session = {
+        sessionId: sid,
+        log: async (msg, opts) => { notes.push({ msg, level: opts?.level ?? "info" }); },
+        send: async (msg) => { sent.push(msg); return "m1"; },
+        on: (fn) => { bus.on("ev", fn); return () => bus.off("ev", fn); },
+        rpc: {
+          history: { compact: compactImpl ?? (async () => ({ success: true, tokensRemoved: 240_960, messagesRemoved: 189 })) },
+          eventLog: { read: async () => ({ events: [...persisted] }) },
+          metadata: { isProcessing: async () => ({ processing }) },
+        },
+      };
+      const joinSession = async (opts = {}) => {
+        hooks = opts.hooks ?? {};
+        commands = Object.fromEntries((opts.commands ?? []).map((c) => [c.name, c.handler]));
+        return session;
+      };
+      const emit = (e) => {
+        if (!e.ephemeral) persisted.push(e);
+        bus.emit("ev", e);
+      };
+      return { joinSession, emit, notes, sent, getCommands: () => commands, getHooks: () => hooks, persisted };
+    };
+
+    const rtDir = join(scratch, "rt");
+    const rtStateDir = join(rtDir, "state");
+    const rtOffDir = join(rtDir, "off");
+    const mkStore = (name) => openEventLog({ dir: join(rtDir, name), windowDays: 30, clock: createNsClock({ nowMs: () => fakeNow }), nowMs: () => fakeNow });
+
+    // 1. Exact screenshot bug: /break:exit -> CLI reloads extension mid-compaction -> exits cleanly, NO "paused after /compact"!
+    {
+      let t = Date.UTC(2026, 11, 9, 5, 20, 0);
+      const cli = { pid: 39136, startedAt: "Wed Dec 9 09:51:14 2026" };
+      const stStore = mkStore("screenshot");
+      const host1 = makeFakeHost("sess-exit-reload", { compactImpl: () => new Promise(() => {}) });
+      let exited = 0;
+      const r1 = await runKeepalive({
+        joinSession: host1.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: cli, terminate: () => { exited += 1; }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, exitFlushMs: 0,
+      });
+      host1.emit({ id: "e1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host1.emit({ id: "e2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      host1.getCommands()["break:exit"]();
+      t += 1000;
+      await r1.tick();
+      r1.dispose();
+
+      t += 30_000;
+      const host2 = makeFakeHost("sess-exit-reload", { persisted: host1.persisted });
+      const r2 = await runKeepalive({
+        joinSession: host2.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: cli, terminate: () => { exited += 1; }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, exitFlushMs: 0,
+      });
+      t += 13_000;
+      host2.emit({
+        id: "e3", timestamp: new Date(t).toISOString(), type: "session.compaction_complete",
+        data: { success: true, trigger: "manual", customInstructions: COMPACT_INSTRUCTIONS, tokensRemoved: 240_960, messagesRemoved: 189, postCompactionTokens: 155_662 },
+      });
+      await sleep(10);
+      const evs = stStore.read();
+      const compEv = evs.find((e) => e.kind === "compaction");
+      check("screenshot bug: reload mid-/break:exit still exits CLI with no false /compact pause",
+        exited === 1 && compEv?.reason === "break:exit" &&
+        !evs.some((e) => e.kind === "manual-compact-pause") &&
+        !host2.notes.some((n) => n.msg.includes("paused after /compact")));
+      r2.dispose();
+    }
+
+    // 2. Gap-finished /break:exit caught by eventLog tail replay.
+    {
+      let t = Date.UTC(2026, 11, 9, 6, 0, 0);
+      const cli = { pid: 40001, startedAt: "Wed Dec 9 10:00:00 2026" };
+      const stStore = mkStore("gap-exit");
+      const host1 = makeFakeHost("sess-gap-exit", { compactImpl: () => new Promise(() => {}) });
+      let exited = 0;
+      const r1 = await runKeepalive({
+        joinSession: host1.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: cli, terminate: () => { exited += 1; }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, exitFlushMs: 0,
+      });
+      host1.emit({ id: "g1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host1.emit({ id: "g2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      host1.getCommands()["break:exit"]();
+      t += 1000;
+      await r1.tick();
+      r1.dispose();
+
+      t += 5_000;
+      host1.persisted.push({
+        id: "g3", timestamp: new Date(t).toISOString(), type: "session.compaction_complete",
+        data: { success: true, trigger: "manual", customInstructions: COMPACT_INSTRUCTIONS, tokensRemoved: 100_000, messagesRemoved: 50 },
+      });
+      t += 2_000;
+      const host2 = makeFakeHost("sess-gap-exit", { persisted: host1.persisted });
+      const r2 = await runKeepalive({
+        joinSession: host2.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: cli, terminate: () => { exited += 1; }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, exitFlushMs: 0,
+      });
+      check("gap-finished /break:exit: tail replay catches completion and exits CLI", exited === 1);
+      r2.dispose();
+    }
+
+    // 3. New CLI resuming a session with stale activeCompaction never exits.
+    {
+      let t = Date.UTC(2026, 11, 9, 7, 0, 0);
+      const stStore = mkStore("new-cli");
+      const host1 = makeFakeHost("sess-new-cli", { compactImpl: () => new Promise(() => {}) });
+      let exited = 0;
+      const r1 = await runKeepalive({
+        joinSession: host1.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: { pid: 111, startedAt: "t1" }, terminate: () => { exited += 1; }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, exitFlushMs: 0,
+      });
+      host1.emit({ id: "n1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host1.emit({ id: "n2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      host1.getCommands()["break:exit"]();
+      t += 1000;
+      await r1.tick();
+      r1.dispose();
+
+      const host2 = makeFakeHost("sess-new-cli", { persisted: host1.persisted });
+      const r2 = await runKeepalive({
+        joinSession: host2.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t + 3600_000, cliIdentity: { pid: 222, startedAt: "t2" }, terminate: () => { exited += 1; }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, exitFlushMs: 0,
+      });
+      check("new CLI resume: stale /break:exit from old CLI process is never adopted",
+        exited === 0 && r2.st.activeCompaction === null);
+      r2.dispose();
+    }
+
+    // 4. Human message while /break:exit is compacting cancels exit.
+    {
+      let t = Date.UTC(2026, 11, 9, 8, 0, 0);
+      const stStore = mkStore("cancel-exit");
+      let finishCompact;
+      const host = makeFakeHost("sess-cancel-exit", { compactImpl: () => new Promise((r) => { finishCompact = r; }) });
+      let exited = 0;
+      const r = await runKeepalive({
+        joinSession: host.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: { pid: 333, startedAt: "t3" }, terminate: () => { exited += 1; }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, exitFlushMs: 0, compactEventWaitMs: 5,
+      });
+      host.emit({ id: "c1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ id: "c2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      host.getCommands()["break:exit"]();
+      t += 1000;
+      await r.tick();
+      t += 5_000;
+      host.emit({ id: "c3", timestamp: new Date(t).toISOString(), type: "user.message", data: { content: "wait, don't exit!" } });
+      host.emit({ id: "c4", timestamp: new Date(t + 5000).toISOString(), type: "session.compaction_complete", data: { success: true, trigger: "manual", customInstructions: COMPACT_INSTRUCTIONS, tokensRemoved: 1000 } });
+      finishCompact({ success: true, tokensRemoved: 1000, messagesRemoved: 5 });
+      await sleep(15);
+      check("cancel /break:exit: human message mid-compaction cancels exit and keeps keepalive unpaused",
+        exited === 0 && !r.st.paused && stStore.read().some((e) => e.kind === "exit-cancelled" && e.reason === "human-message"));
+      r.dispose();
+    }
+
+    // 5. source="memory" 1ms before human user.message preserves return attribution.
+    {
+      let t = Date.UTC(2026, 11, 9, 9, 0, 0);
+      const stStore = mkStore("mem-return");
+      const host = makeFakeHost("sess-mem-return");
+      const r = await runKeepalive({
+        joinSession: host.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: { pid: 444, startedAt: "t4" }, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      host.emit({ id: "m1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", inputTokens: 200_000, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage } });
+      host.emit({ id: "m2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      t += 275_000;
+      await r.tick();
+      host.emit({ id: "m3", timestamp: new Date(t + 100).toISOString(), type: "user.message", data: { source: SOURCE, content: PROMPT } });
+      host.emit({ id: "m4", timestamp: new Date(t + 200).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", inputTokens: 200_000, cacheReadTokens: 199_000, cacheWriteTokens: 500, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage } });
+      host.emit({ id: "m5", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      t += 60_000;
+      host.emit({ id: "m6", timestamp: new Date(t).toISOString(), type: "user.message", data: { source: "memory", content: "" } });
+      host.emit({ id: "m7", timestamp: new Date(t + 1).toISOString(), type: "user.message", data: { content: "i am back" } });
+      host.emit({ id: "m8", timestamp: new Date(t + 10).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", initiator: "user", inputTokens: 200_500, cacheReadTokens: 199_500, cacheWriteTokens: 500, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage } });
+      const ret = stStore.read().find((e) => e.kind === "return");
+      check("memory injection: human return after source=memory is preserved with keepalives=1",
+        ret != null && ret.keepalives === 1 && ret.warm === true);
+      r.dispose();
+    }
+
+    // 6. HydraFusion multi-phase turn preserves root model cache across review/critic phase.
+    {
+      let t = Date.UTC(2026, 11, 9, 10, 0, 0);
+      const stStore = mkStore("fusion");
+      const host = makeFakeHost("sess-fusion");
+      const r = await runKeepalive({
+        joinSession: host.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: { pid: 555, startedAt: "t5" }, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      host.emit({ id: "f1", timestamp: new Date(t).toISOString(), type: "session.model_change", data: { newModel: "hydrafusion" } });
+      host.emit({ id: "f2", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", inputTokens: 220_000, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage, fusion: { conversationScope: "root", phaseKind: "primary" } } });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-neon", inputTokens: 30_000, cacheExpiresAt: null, copilotUsage: { tokenDetails: [detail("input", 30_000, 3), detail("cache_read", 0, 0.15)] }, fusion: { conversationScope: "review", phaseKind: "critic" } } });
+      host.emit({ id: "f3", timestamp: new Date(t + 5000).toISOString(), type: "session.fusion_completed", data: { followUpModel: "claude-opus-5.5", finalSourceModel: "claude-opus-5.5" } });
+      host.emit({ id: "f4", timestamp: new Date(t + 5100).toISOString(), type: "assistant.turn_end", data: {} });
+      check("HydraFusion: review critic phase does not clobber root model cache expiry or context",
+        r.st.model === "claude-opus-5.5" && r.st.context === 220_000 && r.st.expiresAtMs === t + 300_000);
+      r.dispose();
+    }
+
+    // 7. Implicit-cache model (Gemini) + reload during away break keeps arm, spend, and count.
+    {
+      let t = Date.UTC(2026, 11, 9, 11, 0, 0);
+      const cli = { pid: 666, startedAt: "t6" };
+      const stStore = mkStore("gemini-reload");
+      const gemUsage = { totalNanoAiu: 6_000_000_000, tokenDetails: [detail("input", 2_000, 3), detail("cache_read", 398_000, 0.15), detail("cache_write", 0, 0), detail("output", 50, 15)] };
+      const host1 = makeFakeHost("sess-gemini");
+      const r1 = await runKeepalive({
+        joinSession: host1.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir,
+        env: { PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "random" }, random: () => 0.1,
+        nowMs: () => t, cliIdentity: cli, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      host1.emit({ id: "gm1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host1.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-neon", inputTokens: 400_000, cacheReadTokens: 398_000, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: gemUsage } });
+      host1.emit({ id: "gm2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      t += 575_000;
+      await r1.tick();
+      host1.emit({ id: "gm3", timestamp: new Date(t + 100).toISOString(), type: "user.message", data: { source: SOURCE, content: PROMPT } });
+      host1.emit({ id: "gm4", timestamp: new Date(t + 200).toISOString(), type: "assistant.turn_start", data: {} });
+      host1.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-neon", inputTokens: 400_200, cacheReadTokens: 399_000, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: gemUsage } });
+      host1.emit({ id: "gm5", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      r1.dispose();
+
+      const host2 = makeFakeHost("sess-gemini", { persisted: host1.persisted });
+      const r2 = await runKeepalive({
+        joinSession: host2.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir,
+        env: { PRIVATE_AI_HARNESS_KEEPALIVE_ARM: "random" }, random: () => 0.9,
+        nowMs: () => t + 575_000, cliIdentity: cli, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      await r2.tick();
+      check("implicit cache + reload: Gemini keepalive #1 and #2 fire across reload without flipping arm or losing spend",
+        host1.sent.length === 1 && host2.sent.length === 1 && r2.st.count === 2 &&
+        near(r2.st.spent, 0.06) && r2.st.implicitExpiry === true &&
+        stStore.read().filter((e) => e.kind === "joined").every((e) => e.arm === "challenger"));
+      r2.dispose();
+    }
+
+    // 8. capUsd=0 auto-compacts before expiry on substantial context even with 0 keepalives.
+    {
+      let t = Date.UTC(2026, 11, 9, 12, 0, 0);
+      const stStore = mkStore("cap-zero");
+      let compacted = 0;
+      const host = makeFakeHost("sess-cap-zero", {
+        compactImpl: async () => { compacted += 1; return { success: true, tokensRemoved: 120_000, messagesRemoved: 40 }; },
+      });
+      const r = await runKeepalive({
+        joinSession: host.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir,
+        env: { PRIVATE_AI_HARNESS_KEEPALIVE_CAP_USD: "0" },
+        nowMs: () => t, cliIdentity: { pid: 777, startedAt: "t7" }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, compactEventWaitMs: 5,
+      });
+      host.emit({ id: "z1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", inputTokens: 200_000, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage } });
+      host.emit({ id: "z2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      t += 275_000;
+      await r.tick();
+      await sleep(15);
+      check("capUsd=0: compacts before expiry on substantial context even with 0 keepalives",
+        compacted === 1 && host.sent.length === 0 && r.st.paused === true);
+      r.dispose();
+    }
+
+    // 9. Human message arriving mid-keepalive turn still bills keepalive and logs return on human reply.
+    {
+      let t = Date.UTC(2026, 11, 9, 13, 0, 0);
+      const stStore = mkStore("mid-ka-return");
+      const host = makeFakeHost("sess-mid-ka");
+      const r = await runKeepalive({
+        joinSession: host.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: { pid: 888, startedAt: "t8" }, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      host.emit({ id: "k1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", inputTokens: 200_000, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage } });
+      host.emit({ id: "k2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      t += 275_000;
+      await r.tick();
+      host.emit({ id: "k3", timestamp: new Date(t + 100).toISOString(), type: "user.message", data: { source: SOURCE, content: PROMPT } });
+      host.emit({ id: "k4", timestamp: new Date(t + 200).toISOString(), type: "assistant.turn_start", data: {} });
+      // Human hits Enter while keepalive turn is still waiting for its usage/turn_end!
+      host.emit({ id: "k5", timestamp: new Date(t + 300).toISOString(), type: "user.message", data: { content: "back right now" } });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", inputTokens: 200_000, cacheReadTokens: 199_000, cacheWriteTokens: 500, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage } });
+      host.emit({ id: "k6", timestamp: new Date(t + 600).toISOString(), type: "assistant.turn_end", data: {} });
+      // Now the human's turn runs and replies:
+      host.emit({ id: "k7", timestamp: new Date(t + 700).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", initiator: "user", inputTokens: 200_400, cacheReadTokens: 199_500, cacheWriteTokens: 400, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage } });
+      const ret = stStore.read().find((e) => e.kind === "return");
+      check("mid-keepalive return: keepalive cost included and return logged on human reply",
+        ret != null && ret.keepalives === 1 && near(ret.keepaliveUsd, 0.0419896) && ret.warm === true);
+      r.dispose();
+    }
+
+    // 10. Stuck external compaction watchdog clears compacting, and abort mid-turn restores betweenTurns.
+    {
+      let t = Date.UTC(2026, 11, 9, 14, 0, 0);
+      const stStore = mkStore("watchdog-abort");
+      const host = makeFakeHost("sess-watchdog");
+      const r = await runKeepalive({
+        joinSession: host.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: { pid: 999, startedAt: "t9" }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false, compactWatchdogMs: 10_000,
+      });
+      host.emit({ id: "w1", timestamp: new Date(t).toISOString(), type: "session.compaction_start", data: {} });
+      t += 11_000;
+      await r.tick();
+      const cleared = !r.st.compacting && stStore.read().some((e) => e.kind === "compact-watchdog-clear");
+      host.emit({ id: "w2", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ id: "w3", timestamp: new Date(t + 500).toISOString(), type: "abort", data: { reason: "user_cancelled" } });
+      check("watchdog & abort: stuck external compaction clears and abort restores betweenTurns",
+        cleared && !r.st.turnActive && r.st.betweenTurns);
+      r.dispose();
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+
+  if (failures.length) {
+    console.error(`keepalive selftest: ${failures.length}/${total} failed\n- ${failures.join("\n- ")}`);
+    return 1;
+  }
+  console.log(`keepalive selftest: ${total}/${total} passed`);
+  return 0;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  process.exit(await selftest());
+}
