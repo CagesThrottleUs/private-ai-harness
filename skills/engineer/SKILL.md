@@ -45,11 +45,15 @@ grouped by the job it does. Read it before choosing.
    answer, continue and list the gap at the top of your output.
 5. **Suggest, don't chain.** When a tool finishes, name the one or two tools
    that would plausibly come next and why. The user decides.
-6. **Domain overlay.** If the files match a `<domain>-advisor`'s detection
+6. **Reviewing a PR?** Use `giving-code-review`. It explains the change
+   first (concepts and architecture), dispatches the reviewer subagents in
+   parallel, and returns per-file draft comments graded
+   blocker/critical/high/med/low with an approve or request-changes verdict.
+7. **Domain overlay.** If the files match a `<domain>-advisor`'s detection
    signals, read that advisor first; it decides which of the overlapping
    installed skills to use for each sub-task. Today that is `android-advisor`
    (`.kt`, `.kts`, `build.gradle(.kts)`, `@Composable`, `androidx.*`).
-7. **Nothing fits?** Externally installed skills might; check the host's
+8. **Nothing fits?** Externally installed skills might; check the host's
    skill list. For interface or visual design, the catalogue's *Interface and
    visual design* list maps symptoms (too gray, too loud, too busy, unclear) to
    the installed design skills; pair one with `emil-design-eng` for the

@@ -1,6 +1,6 @@
 ---
 name: giving-code-review
-description: Use when acting as the reviewer for a pull request via gh — someone else's PR, or your own PR before requesting external review. Distinct from requesting-code-review (asking the harness's reviewer agents to review your own in-progress branch). Determines self vs external review stance, walks every commit, applies pr-reviewer's dimensions plus a trust-but-verify pass on claims, then posts findings through github-workflows.
+description: Use when acting as the reviewer for a pull request via gh — someone else's PR, or your own PR before requesting external review. Distinct from requesting-code-review (asking the harness's reviewer agents to review your own in-progress branch). Determines self vs external review stance, walks every commit, first explains the change Feynman-style (concepts and architecture, not files), dispatches reviewer subagents in parallel, runs a trust-but-verify pass on claims, then drafts per-file PR comments graded blocker/critical/high/med/low with an approve or request-changes verdict.
 ---
 
 # Giving Code Review
@@ -19,7 +19,7 @@ gh api user -q .login
 ```
 
 Match → **self-review mode**. No match → **external-review mode**. Both run
-Steps 1-4; self-review adds Step 5 and doubles the rigor on every step.
+Steps 1-5; self-review adds Step 6 and doubles the rigor on every step.
 
 ---
 
@@ -42,17 +42,65 @@ commits to fit a budget is worse than an honest "this needs to be split."
 
 ---
 
-## Step 2: Apply the review dimensions
+## Step 2: Explain the change first — Feynman technique
 
-Use the same checklist `pr-reviewer` runs against a diff: code quality, docs,
-security, reliability, performance, plus its adversarial pass (empty/zero/
-negative/unicode inputs, loop bounds, concurrency, numeric edge cases). See
-`agents/pr-reviewer.md`.
+Before any finding, explain to the user what the PR does, so they can judge
+the findings rather than take them on trust. Post this as its own message,
+ahead of the review output.
 
-- **This repo, with a spec attached:** dispatch the `pr-reviewer` agent
-  directly rather than re-deriving the checklist by hand.
-- **Any other repo, or no spec:** walk the diff yourself against the same
-  dimensions — the checklist doesn't depend on this harness being installed.
+- **What is happening before the change:** the current mechanism — the
+  components involved, how data and control flow between them, and the
+  invariants or contracts the system relies on today.
+- **What the PR introduces or changes:** the new or altered mechanism, the
+  design decision behind it, and which invariants, contracts, or failure
+  modes move as a result (state ownership, concurrency, lifecycle, data
+  shape, error paths, compatibility).
+- **Technical, not babied.** Use the real terms of the domain and explain
+  each idea once in plain words; skip analogies that lose precision. The bar
+  is "could the user re-explain this to a peer from this alone".
+- **Concepts and architecture, not files.** No file lists, line numbers, or
+  diff walkthroughs here — those belong in the draft comments. A small
+  before/after sketch (text or Mermaid) is welcome when the flow crosses
+  several components.
+- If you cannot explain a part simply, you don't understand it yet: read
+  more of the surrounding code before reviewing it, and say which part is
+  still unclear.
+
+---
+
+## Step 3: Review across dimensions with subagents
+
+Use the `/engineer` catalogue (the *Review* group and its subagents) to pick
+the reviewers this diff needs, and dispatch them **in parallel** as
+subagents. Choose from what the diff actually touches, and say in one line
+per agent why it was picked or skipped:
+
+- `pr-reviewer` — always: code quality, docs, security, reliability,
+  performance, AI-authored-code risk, plus its adversarial pass (empty/zero/
+  negative/unicode inputs, loop bounds, concurrency, numeric edge cases).
+- `language-expert-reviewer` — whenever the diff has non-trivial code in a
+  language it covers.
+- `security-reviewer` — auth, input handling, data access, external
+  communication, secrets, or configuration.
+- `test-quality-reviewer` — tests were added or changed, or should have been.
+- `spec-impl-reviewer` — a spec or ticket with acceptance criteria exists.
+- Any artifact-specific reviewer whose artifact is in the diff (CI config,
+  API contract, migrations, IaC, observability, E2E…), as `/review auto`
+  would select it.
+- A matching domain overlay first when its signals match (e.g.
+  `android-advisor` for `.kt`/Compose), so domain specialists judge their
+  part.
+
+Pass every required input from the catalogue (`BASE_SHA`/`HEAD_SHA` from the
+PR's merge base and head, `PR_NUMBER`, `SPEC_PATH` when one exists) and a
+`REPORT_FILE` per agent under the session workspace, so long reports stay
+out of the conversation. The checklist does not depend on this repo: if no
+agent can run, walk the diff yourself against the same dimensions and say so.
+
+Subagent findings are candidates, not verdicts. Before a finding becomes a
+draft comment, open the cited code and confirm it; drop what doesn't hold,
+merge duplicates across agents, and keep the dimension that best names the
+risk.
 
 Also apply `pr-review-non-negotiables` — the cross-cutting gate (backward
 compat, migration, performance, reuse, testing, security, why/ROI, UX,
@@ -62,7 +110,7 @@ by hand). It sits above the five/six dimensions, not inside them.
 
 ---
 
-## Step 3: Trust-but-verify pass on claims
+## Step 4: Trust-but-verify pass on claims
 
 Treat every claim in the PR description, commit messages, or a prior review
 comment — "verified", "tested locally", "fixes the race", "backward
@@ -82,7 +130,7 @@ applied to the reviewer's side of the table:
 
 ---
 
-## Step 4: Prior review threads
+## Step 5: Prior review threads
 
 ```bash
 gh api repos/{owner}/{repo}/pulls/<number>/comments \
@@ -99,21 +147,21 @@ gh pr view <number> --json reviews --jq '.reviews[] | "\(.author.login) [\(.stat
 
 ---
 
-## Step 5 — Self-review mode: apply double the rigor
+## Step 6 — Self-review mode: apply double the rigor
 
 Authors carry a favorable bias toward their own code — the same blind spot
 that let a bug through the first time is what a casual re-read reproduces.
 Counter it explicitly rather than "looking it over again":
 
 - **Checkout and run it**, don't eyeball the diff in the terminal — build,
-  execute, exercise the golden path and the edge cases from Step 2.
+  execute, exercise the golden path and the edge cases from Step 3.
 - **Review after a context switch** — do something else first. Reviewing
   immediately after writing reuses the exact mental model that missed the
   issue.
-- **Run every item in Step 2's adversarial pass anyway**, even though "you
+- **Run every item in Step 3's adversarial pass anyway**, even though "you
   know what it does" — that assumption is exactly what hides bugs in your
   own code.
-- **Don't shortcut Step 3** because you wrote the claim — "I tested this
+- **Don't shortcut Step 4** because you wrote the claim — "I tested this
   locally," written by you, is exactly as unverified as if a stranger wrote
   it. Re-derive the adversarial case that would break it.
 - **Leave inline self-comments** on non-obvious changes, the way you'd want
@@ -124,12 +172,60 @@ Counter it explicitly rather than "looking it over again":
 
 ---
 
+## Severity scale
+
+Grade every draft comment on one scale, highest first. Reviewer agents use
+their own labels (Critical/Important/Minor); re-grade each finding by the
+risk it carries in this PR, not by the label it arrived with.
+
+| Level | Meaning |
+|---|---|
+| **blocker** | Must not merge: data loss or corruption, security hole, broken build or release, breaking change to a shipped contract without migration |
+| **critical** | Wrong behavior a user or caller will hit on a realistic path (crash, race, incorrect result, missing error handling on an external call) |
+| **high** | Correct today but fragile or costly: missing tests for changed behavior, leaked abstraction, perf regression on a hot path, design that will force a rewrite |
+| **med** | Maintainability or clarity issues worth fixing in this PR: duplication, misleading names or docs, weak assertions |
+| **low** | Nits and optional polish |
+
+Any blocker or critical means **request-changes**. Only high-and-below
+findings allow **approve**; say in the verdict which highs you would still
+want fixed before merge or as a follow-up.
+
+---
+
+## Output: draft PR review
+
+After the Step 2 explanation, give the review as drafts the user can post
+as-is:
+
+1. **Overall status** — `approve` or `request-changes`, a one-paragraph
+   reason, and a count per severity level.
+2. **Reviewers run** — each subagent dispatched (and each skipped, with why),
+   and the dimensions it covered.
+3. **Draft comments, grouped by file** in diff order. Each comment is pinned
+   to the line (or `start-end` range) on the PR's head side, as it would
+   appear inline on GitHub, and carries its severity and dimension:
+
+   ```
+   ### path/to/file.ext
+
+   **L42** · critical · reliability
+   <the comment, written to the author: what breaks, the input that breaks
+   it, and the ask>
+
+   **L88-97** · low · code quality
+   <…>
+   ```
+
+   Findings that don't belong to one line (architecture, missing tests,
+   PR-level concerns) go under a final **General** heading with the same
+   severity · dimension tag.
+
+---
+
 ## Feedback etiquette
 
-- Prioritize by severity: correctness/security first, design second,
-  style/nits last — don't lead with a nit when a Critical exists.
-- Prefix comments so intent is unambiguous: `blocking:`, `suggestion:`,
-  `question:`, `nit:`.
+- Lead with the highest severity; don't open with a low when a blocker
+  exists.
 - Write asks as falsifiable test cases the author can act on today ("cover
   the limit-plus-one and malformed-override cases"), not "add more tests."
 - Specific and respectful — no unexplained "just do X."
