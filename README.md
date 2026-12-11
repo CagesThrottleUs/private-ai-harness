@@ -51,6 +51,7 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `github-workflows` | `/github-workflows` | GH Actions and PR workflow patterns |
 | `high-level-design` | `/high-level-design` | After spec-quality-gate — C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs |
 | `karpathy` | `/karpathy` | Anti-LLM-coding-pitfall guidelines |
+| `research-hygiene` | always on | Anti-search-smuggling rules: no guessed values in search queries, sample before concluding, report every query; embedded in every host's global guidance |
 | `pr-creator` | `/pr-creator` | Draft and open PRs with compliant messages |
 | `pr-review-non-negotiables` | reference only | Global tool-agnostic review checklist (backward compat, migration, perf, reuse, testing, security, why/ROI, UX, determinism, over/underengineering, compatibility matrix); referenced from user-global CLAUDE.md so it applies to every reviewer in every repo |
 | `prefer-deterministic-over-ai` | `/prefer-deterministic-over-ai` | Reach for grep/ast before LLM |
@@ -385,7 +386,7 @@ This script installs (in order):
 9. **FFmpeg** — `brew install ffmpeg` and `brew install ffmpeg-full`
 10. **This repo for Claude Code** — registers the harness as a local marketplace and installs it at user scope
 11. **This repo for Codex** — registers the same local marketplace, installs the native Codex plugin, generates custom-agent TOML adapters, and synchronizes global Codex guidance
-12. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import), and Karpathy blocks
+12. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import), Karpathy, and research-hygiene blocks
 13. **commit-msg hook** — symlinks `scripts/commit-msg.sh` into `.git/hooks/commit-msg`
 14. **Android team skills** — Kotlin/Compose/KMP pack (chrisbanes, skydoves testing + performance, rcosteira79, new-silvermoon, aldefy, hamen, Meet-Miyani, Drjacky, ceorkm, baoyu); overlapping on purpose — the `android-advisor` overlay resolves which wins per sub-task
 15. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
@@ -480,6 +481,7 @@ verified against the actual CLIs rather than assumed:
 - **Sound notify hooks** — Copilot CLI has its own hooks system (`sessionStart`/`agentStop`/`preToolUse`/`postToolUse`/...; no `preCompact` event) read from personal hook files in `~/.copilot/hooks/*.json`, not `config.json`; the installer writes `~/.copilot/hooks/private-ai-harness.json` (merge, timestamped backup) wiring `scripts/copilot-notify.sh` into all four events, reusing `hook-beep.sh` + `assets/sounds/`
 - **Ponytail** — Copilot CLI has the same plugin-marketplace mechanism as Claude/Codex (`copilot plugin marketplace add`/`copilot plugin install`), so `DietrichGebert/ponytail` installs the same way
 - **HUD status line** — points `statusLine` in `~/.copilot/settings.json` at the harness [HUD](#hud-status-line), then removes `griches/copilot-hud`. While any Copilot CLI process runs it only disables that plugin (deleting it would break open sessions' hooks); re-run with no session open to remove it.
+- **Always-on rules** — the global instructions block embeds `skills/research-hygiene/SKILL.md` (rendered by `scripts/install/global_rules.py`); Codex and opencode embed the same text in their `AGENTS.md` blocks. Edit the skill, then rerun the installers.
 - **Autopilot default** — sets `defaultMode` to `autopilot` in `~/.copilot/settings.json` (or `$COPILOT_HOME/settings.json`), preserving all other user settings. New interactive sessions start in autopilot; resumed and non-interactive sessions retain their own modes.
 - **Cleanup from older installs** — removes the senior-dialogue consent hooks from `~/.copilot/hooks/private-ai-harness.json` and links in `~/.copilot/skills/` that point at deleted harness skills.
 - **Cache keepalive extension** — nothing to install: the plugin ships `extensions/private-ai-harness-keepalive/`, which Copilot loads live with the plugin (see [Copilot cache keepalive](#copilot-cache-keepalive)).

@@ -61,6 +61,7 @@ What to build and why.
 | `feature-flags` | A gradual rollout, A/B test, kill switch, or permission gate | OpenFeature setup, a flag registry, CI flag hygiene |
 | `design-principles` | Decomposing, planning, or reviewing structure | DRY, KISS, YAGNI, SOLID, and GoF applied as a lens |
 | `karpathy` | Keeping AI-written changes small and checkable | Anti-LLM-pitfall rules: no speculation, surgical diffs, verifiable success |
+| `research-hygiene` | Searching to estimate a value (rates, prices, percentiles) or settle a factual question; always on in every host | Neutral queries with no smuggled guess, a distribution-first sample, and a verbatim search log |
 | `emil-design-eng` | UI polish, component, and animation decisions | Design-engineering judgment on the details that make a UI feel right |
 | `android-advisor` | Android, Kotlin, Compose, or KMP work | Which installed Android skill wins for each sub-task, and in what order |
 | `domain-overlay` | Several installed skills overlap in one technology domain | The pattern for writing a `<domain>-advisor` like `android-advisor` |

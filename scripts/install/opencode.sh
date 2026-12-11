@@ -190,6 +190,9 @@ import sys
 
 path = Path(sys.argv[1])
 repo_root = sys.argv[2]
+sys.path.insert(0, f"{repo_root}/scripts/install")
+from global_rules import always_on_rules
+
 start = "<!-- private-ai-harness:start -->"
 end = "<!-- private-ai-harness:end -->"
 block = f"""{start}
@@ -210,6 +213,8 @@ the brief.
 `/engineer` is the front door: it shows the catalogue of every skill and
 subagent, runs a named tool, or picks tools for a request. Nothing chains on
 its own; when a tool works best after another, explain why and ask.
+
+{always_on_rules(repo_root)}
 {end}"""
 
 current = path.read_text(encoding="utf-8") if path.exists() else ""

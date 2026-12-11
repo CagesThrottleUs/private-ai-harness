@@ -341,11 +341,15 @@ echo ""
 
 # ── 10. Global Copilot instructions ───────────────────────────────────────────
 echo "10. Global Copilot instructions"
-python3 - "$GLOBAL_INSTRUCTIONS" <<'PYEOF'
+python3 - "$GLOBAL_INSTRUCTIONS" "$REPO_ROOT" <<'PYEOF'
 from pathlib import Path
 import sys
 
 path = Path(sys.argv[1])
+repo_root = sys.argv[2]
+sys.path.insert(0, f"{repo_root}/scripts/install")
+from global_rules import always_on_rules
+
 start = "<!-- private-ai-harness:start -->"
 end = "<!-- private-ai-harness:end -->"
 block = f"""{start}
@@ -361,6 +365,8 @@ block = f"""{start}
   are selectable with `/agent`.
 - Repos built with this harness already ship an `AGENTS.md`; Copilot coding
   agent and Copilot CLI read it natively — no extra step needed per repo.
+
+{always_on_rules(repo_root)}
 {end}"""
 
 current = path.read_text(encoding="utf-8") if path.exists() else ""

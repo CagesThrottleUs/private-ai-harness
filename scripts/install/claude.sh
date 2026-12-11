@@ -323,8 +323,8 @@ PYEOF
 ok "engineering catalogue block synchronized in $GLOBAL_CLAUDE_MD"
 echo ""
 
-# ── 14. Karpathy guidelines — global CLAUDE.md ──────────────────────────────
-echo "14. Karpathy guidelines (global CLAUDE.md)"
+# ── 14. Karpathy guidelines + research hygiene — global CLAUDE.md ───────────
+echo "14. Karpathy guidelines + research hygiene (global CLAUDE.md)"
 
 KARPATHY_MARKER="## Karpathy Guidelines"
 
@@ -340,6 +340,25 @@ else
 @$REPO_ROOT/skills/karpathy/SKILL.md
 EOF
   ok "karpathy block added to $GLOBAL_CLAUDE_MD"
+fi
+
+# Always-on, not relevance-triggered: an agent that smuggles its guess into a
+# search query does not think it is doing research hygiene, so a skill that
+# waits to be judged relevant would not load at the moment it matters.
+RESEARCH_HYGIENE_MARKER="## Research Hygiene"
+
+if grep -q "$RESEARCH_HYGIENE_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
+  ok "research hygiene block already present in $GLOBAL_CLAUDE_MD"
+else
+  cat >> "$GLOBAL_CLAUDE_MD" <<EOF
+
+## Research Hygiene
+
+**ALWAYS apply when searching to estimate a value or settle a factual question.**
+
+@$REPO_ROOT/skills/research-hygiene/SKILL.md
+EOF
+  ok "research hygiene block added to $GLOBAL_CLAUDE_MD"
 fi
 echo ""
 

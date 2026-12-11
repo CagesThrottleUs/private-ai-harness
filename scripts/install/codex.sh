@@ -84,11 +84,15 @@ ok "Codex agents installed"
 if [[ "$INSTALL_GLOBAL_GUIDANCE" -eq 1 ]]; then
   info "Synchronizing global Codex guidance"
   mkdir -p "$CODEX_HOME"
-  python3 - "$GLOBAL_AGENTS" <<'PYEOF'
+  python3 - "$GLOBAL_AGENTS" "$REPO_ROOT" <<'PYEOF'
 from pathlib import Path
 import sys
 
 path = Path(sys.argv[1])
+repo_root = sys.argv[2]
+sys.path.insert(0, f"{repo_root}/scripts/install")
+from global_rules import always_on_rules
+
 start = "<!-- private-ai-harness:start -->"
 end = "<!-- private-ai-harness:end -->"
 block = f"""{start}
@@ -98,6 +102,8 @@ block = f"""{start}
 - Apply `private-ai-harness:karpathy` and `private-ai-harness:commit-discipline` when writing code or commit messages.
 - Use the `private-ai-harness-<agent-name>` Codex custom agents when a harness skill requests a named reviewer.
 - Read `private-ai-harness:using-superpowers` for Codex tool and subagent mappings when a skill uses Claude-oriented tool names.
+
+{always_on_rules(repo_root)}
 {end}"""
 
 current = path.read_text(encoding="utf-8") if path.exists() else ""
