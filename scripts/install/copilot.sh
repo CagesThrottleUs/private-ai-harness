@@ -381,6 +381,12 @@ PYEOF
 ok "global guidance synchronized in $GLOBAL_INSTRUCTIONS"
 echo ""
 
+# ── 11. Context Mode (sandboxed tool-output compression) ──────────────────────
+echo "11. Context Mode (mksglu/context-mode)"
+source "$REPO_ROOT/scripts/install/context-mode.sh"
+install_context_mode copilot
+echo ""
+
 echo "═══════════════════════════════════════════"
 echo -e "${YELLOW}Not ported (no Copilot equivalent found):${RESET}"
 echo "  claude-mem        — Claude Code-specific hook/plugin memory system, no"

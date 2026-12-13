@@ -282,6 +282,12 @@ else
 fi
 echo ""
 
+# ── 10. Context Mode (sandboxed tool-output compression) ─────────────────────
+echo "10. Context Mode (mksglu/context-mode)"
+source "$REPO_ROOT/scripts/install/context-mode.sh"
+install_context_mode opencode
+echo ""
+
 echo "═══════════════════════════════════════════"
 echo -e "${YELLOW}NOT PORTED (no opencode equivalent):${RESET}"
 echo "  - Claude/Codex plugin marketplace"

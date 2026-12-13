@@ -2,7 +2,7 @@
 # Install tools required by the AI harness.
 # Run from any directory: bash scripts/install/claude.sh
 #
-# Steps 1-19 run automatically. Step 9 self-installs this repo as a Claude plugin.
+# Steps 1-20 run automatically. Step 9 self-installs this repo as a Claude plugin.
 # Step 10 installs the Codex plugin and custom-agent adapters when Codex exists.
 # Steps 11-14 inject the global Claude Code guidance blocks (step 11 also
 # installs the caveman output style and sets it as the default).
@@ -10,6 +10,7 @@
 # Step 17 installs cost-visibility plugins (context-guard, claude-context-optimizer).
 # Step 18 installs the ponytail (YAGNI/lazy-dev) plugin.
 # Step 19 points the status line at the harness HUD (scripts/hud/statusline.mjs).
+# Step 20 installs context-mode (sandboxed tool-output compression).
 
 set -euo pipefail
 
@@ -524,6 +525,12 @@ if [[ "$HUD_SET" == 1 ]] && check_cmd claude && claude plugin list 2>/dev/null |
     && ok "session-optimizer statusline plugin removed" \
     || warn "uninstall failed — run: claude plugin uninstall statusline@session-optimizer-marketplace"
 fi
+echo ""
+
+# ── 20. Context Mode (sandboxed tool-output compression) ─────────────────────
+echo "20. Context Mode (mksglu/context-mode)"
+source "$REPO_ROOT/scripts/install/context-mode.sh"
+install_context_mode claude
 echo ""
 
 echo "═══════════════════════════════════════════"

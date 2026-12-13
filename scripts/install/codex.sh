@@ -135,6 +135,10 @@ else
   ok "notify hook added → $CODEX_CONFIG"
 fi
 
+info "Installing Context Mode (mksglu/context-mode)"
+source "$REPO_ROOT/scripts/install/context-mode.sh"
+install_context_mode codex
+
 echo ""
 echo "Start a new Codex session, then open /plugins to verify the plugin."
 echo "Use /agent to inspect harness reviewer agents."

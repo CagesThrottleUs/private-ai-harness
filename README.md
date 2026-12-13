@@ -349,7 +349,7 @@ upstream.
 | Dependency | Why |
 |------------|-----|
 | macOS | scripts assume `zsh`/`bash` |
-| [Node.js](https://nodejs.org/) ≥ 18 | `npm`/`npx` for CodeGraph, Context7, claude-mem, skills |
+| [Node.js](https://nodejs.org/) ≥ 18 (≥ 24.15.0 for Context Mode) | `npm`/`npx` for CodeGraph, Context7, claude-mem, skills, and `context-mode` (which uses built-in `node:sqlite`) |
 | [Claude Code](https://claude.ai/code) CLI (`claude`) | plugin install, marketplace registration |
 | [Codex](https://developers.openai.com/codex/) CLI (`codex`) | Codex plugin install and custom-agent dispatch |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli) (`copilot`) | Copilot agent-skill install and global instructions sync |
@@ -392,6 +392,7 @@ This script installs (in order):
 15. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
 16. **Ponytail** — `DietrichGebert/ponytail`, the YAGNI/lazy-dev ladder plugin (stdlib/native/existing-dependency before new code)
 17. **HUD status line** — points `statusLine` in `~/.claude/settings.json` at the harness HUD (see [HUD status line](#hud-status-line)) unless you have another custom one, and removes session-optimizer's `statusline` plugin it supersedes
+18. **Context Mode** — [`mksglu/context-mode`](https://github.com/mksglu/context-mode), local sandboxed tool-output compression (MCP, hooks, `/ctx-*` skills; requires Node.js ≥ 24.15.0) via Claude Code's plugin marketplace (and Codex's plugin + hook trust in step 11)
 
 Host-specific steps are skipped when their CLI is not installed. GitHub
 Copilot is not chained into this script — run `bash scripts/install/copilot.sh`
@@ -413,7 +414,12 @@ event types collapse onto `Stop`/`Notification`.
 
 Also registers the `DietrichGebert/ponytail` marketplace and installs the
 ponytail plugin (`codex plugin add ponytail@ponytail`) — same YAGNI/lazy-dev
-ladder as the Claude Code install.
+ladder as the Claude Code install — and installs
+[`mksglu/context-mode`](https://github.com/mksglu/context-mode) (`codex plugin
+marketplace add mksglu/context-mode`, `codex plugin add
+context-mode@context-mode`, plus `npm install -g context-mode` and
+`context-mode setup --yes --agents codex` to trust the plugin hooks when
+Node.js ≥ 24.15.0 is present).
 
 After installation, start a new Codex session and open `/plugins`. Use `/agent`
 to inspect reviewer agents.
@@ -442,7 +448,12 @@ plugins have no opencode equivalent and are skipped with a warning. It also
 clones `DietrichGebert/ponytail`, symlinks its six `skills/` into the same
 global skill dir, and registers `@dietrichgebert/ponytail` in the `plugin`
 array of `~/.config/opencode/opencode.json` (opencode's global config, loaded
-the same way as a project's `opencode.json`).
+the same way as a project's `opencode.json`). When Node.js ≥ 24.15.0 is
+present, it also installs
+[`mksglu/context-mode`](https://github.com/mksglu/context-mode) using the
+version-appropriate opencode plugin command (`opencode plugin add context-mode`
+on 2.x, `opencode plugin context-mode --global --force` on 1.19) plus
+`npm install -g context-mode` and `context-mode setup --yes --agents opencode`.
 
 ### Copilot-only install
 
@@ -480,6 +491,7 @@ verified against the actual CLIs rather than assumed:
 - **skydoves, new-silvermoon, Meet-Miyani, rcosteira79, aldefy skill packs** — no Copilot-aware installer of their own, so cloned directly and their `SKILL.md` folders copied into `~/.copilot/skills/` (bypasses Claude's plugin marketplace, which rcosteira79/aldefy are normally installed through)
 - **Sound notify hooks** — Copilot CLI has its own hooks system (`sessionStart`/`agentStop`/`preToolUse`/`postToolUse`/...; no `preCompact` event) read from personal hook files in `~/.copilot/hooks/*.json`, not `config.json`; the installer writes `~/.copilot/hooks/private-ai-harness.json` (merge, timestamped backup) wiring `scripts/copilot-notify.sh` into all four events, reusing `hook-beep.sh` + `assets/sounds/`
 - **Ponytail** — Copilot CLI has the same plugin-marketplace mechanism as Claude/Codex (`copilot plugin marketplace add`/`copilot plugin install`), so `DietrichGebert/ponytail` installs the same way
+- **Context Mode** — [`mksglu/context-mode`](https://github.com/mksglu/context-mode) via `npm install -g context-mode` and `context-mode setup --yes --agents copilot-cli` (registers the MCP server, writes `$COPILOT_HOME/hooks/context-mode.json`, and installs `/ctx-doctor`, `/ctx-stats`, `/ctx-upgrade` skills; requires Node.js ≥ 24.15.0)
 - **HUD status line** — points `statusLine` in `~/.copilot/settings.json` at the harness [HUD](#hud-status-line), then removes `griches/copilot-hud`. While any Copilot CLI process runs it only disables that plugin (deleting it would break open sessions' hooks); re-run with no session open to remove it.
 - **Always-on rules** — the global instructions block embeds `skills/research-hygiene/SKILL.md` (rendered by `scripts/install/global_rules.py`); Codex and opencode embed the same text in their `AGENTS.md` blocks. Edit the skill, then rerun the installers.
 - **Autopilot default** — sets `defaultMode` to `autopilot` in `~/.copilot/settings.json` (or `$COPILOT_HOME/settings.json`), preserving all other user settings. New interactive sessions start in autopilot; resumed and non-interactive sessions retain their own modes.
