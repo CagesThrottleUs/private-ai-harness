@@ -4,14 +4,15 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { detectCliVersion, loadJoinSession } from "../copilot-sdk.mjs";
 import { DAY_MS, openEventLog } from "../event-log.mjs";
 import { createCompactionController } from "./compaction.mjs";
 import {
+  BEEP_DISABLED_FILE,
   COMPACT_EVENT_WAIT_MS,
   COMPACT_INSTRUCTIONS,
   COMPACT_SLOW_MS,
@@ -113,6 +114,7 @@ export async function runKeepalive(deps = {}) {
     store = openStore(),
     stateDir = STATE_DIR,
     offDir = OFF_DIR,
+    beepDisabledFile = BEEP_DISABLED_FILE,
     configFile = CONFIG_FILE,
     env = process.env,
     cliVersion = detectCliVersion(),
@@ -134,10 +136,50 @@ export async function runKeepalive(deps = {}) {
   let sessionId = null;
   const log = (entry) => store.append({ session: sessionId, ...entry });
 
+  let session;
+  const soundNote = (message, level = "info") => session?.log(`sound: ${message}`, { level }).catch(() => {});
+  function toggleSound({ args } = {}) {
+    const arg = String(args ?? "").trim().toLowerCase();
+    const mutedNow = existsSync(beepDisabledFile);
+    let nextMuted;
+    if (!arg || arg === "toggle") nextMuted = !mutedNow;
+    else if (arg === "off" || arg === "mute") nextMuted = true;
+    else if (arg === "on" || arg === "unmute") nextMuted = false;
+    else if (arg === "status") {
+      return soundNote(mutedNow
+        ? "OFF (muted across Copilot, Claude, Codex, opencode). Run /sound:toggle to unmute."
+        : "ON. Run /sound:toggle to mute.");
+    } else {
+      return soundNote(`/sound:toggle: unknown argument "${String(args).trim()}". Usage: /sound:toggle [on|off|status]`, "warning");
+    }
+
+    if (nextMuted) {
+      mkdirSync(dirname(beepDisabledFile), { recursive: true });
+      writeFileSync(beepDisabledFile, new Date(nowMs()).toISOString() + "\n");
+    } else {
+      rmSync(beepDisabledFile, { force: true });
+    }
+    log({ kind: "sound-toggle", muted: nextMuted });
+    soundNote(nextMuted
+      ? "OFF (muted across Copilot, Claude, Codex, opencode). Run /sound:toggle to unmute."
+      : "ON. Run /sound:toggle to mute.");
+  }
+  const soundCommand = {
+    name: "sound:toggle",
+    description: "Toggle harness hook audio (assets/sounds/) off or on across hosts (optional: on|off|status)",
+    handler: async (ctx) => {
+      try { await toggleSound(ctx); } catch (err) {
+        const detail = String(err?.message ?? err);
+        log({ kind: "command-error", command: "sound:toggle", detail });
+        soundNote(`/sound:toggle failed: ${detail}`, "warning");
+      }
+    },
+  };
+
   let config = loadConfig(env, readText(configFile));
   let configReadAt = nowMs();
   if (!config.enabled) {
-    const session = await joinSession({});
+    session = await joinSession({ commands: [soundCommand] });
     sessionId = session.sessionId;
     log({ kind: "disabled" });
     return { session, st: null, tick: async () => {}, saveState: () => {}, dispose: () => {} };
@@ -152,7 +194,6 @@ export async function runKeepalive(deps = {}) {
     lastKeepaliveUsd: null, forgivenUsd: 0, compactedAway: false,
   });
 
-  let session;
   const compactions = new EventEmitter();
   const seenEventIds = new Set();
   const seenUsageIds = new Set();
@@ -521,6 +562,34 @@ export async function runKeepalive(deps = {}) {
     }
   };
 
+  function toggleBreak({ args } = {}) {
+    const arg = String(args ?? "").trim().toLowerCase();
+    let nextOff;
+    if (!arg || arg === "toggle") nextOff = !st.off;
+    else if (arg === "off") nextOff = true;
+    else if (arg === "on") nextOff = false;
+    else return note(`/break:toggle: unknown argument "${String(args).trim()}". Usage: /break:toggle [on|off]`, "warning");
+
+    st.off = nextOff;
+    const offFile = join(offDir, session.sessionId);
+    try {
+      if (st.off) {
+        mkdirSync(offDir, { recursive: true });
+        writeFileSync(offFile, new Date(nowMs()).toISOString() + "\n");
+      } else {
+        rmSync(offFile, { force: true });
+      }
+    } catch { /* the in-memory flag still holds for this process */ }
+    if (!st.off && st.expiresAtMs != null && nowMs() < st.expiresAtMs && st.handledExpiryMs === st.expiresAtMs) {
+      st.handledExpiryMs = null;
+    }
+    saveState();
+    log({ kind: "break-toggle", off: st.off });
+    note(st.off
+      ? "keepalive OFF for this session. Run /break:toggle to turn back on."
+      : `keepalive ON for this session${st.paused ? " (currently paused until your next message)" : ""}. Run /break:toggle to turn off.`);
+  }
+
   session = await joinSession({
     hooks: {
       onPreToolUse: (input) => {
@@ -530,22 +599,10 @@ export async function runKeepalive(deps = {}) {
     commands: [
       { name: "break:long", description: "Compact now and pause cache keepalives until your next message", handler: () => comp.breakAndCompact("break:long", "resume") },
       { name: "break:exit", description: "Compact now, then exit Copilot CLI once the compaction has completed", handler: () => comp.breakAndCompact("break:exit", "exit", ", then Copilot CLI exits") },
-      {
-        name: "break:off",
-        description: "Stop cache keepalives and wait capping for the rest of this session",
-        handler: () => {
-          st.off = true;
-          try {
-            mkdirSync(offDir, { recursive: true });
-            writeFileSync(join(offDir, session.sessionId), new Date(nowMs()).toISOString() + "\n");
-          } catch { /* the in-memory flag still holds for this process */ }
-          saveState();
-          log({ kind: "break-off" });
-          note("/break:off received; off for the rest of this session.");
-        },
-      },
+      { name: "break:toggle", description: "Toggle cache keepalives and wait capping off or on for this session (optional: on|off)", handler: guarded("break:toggle", toggleBreak) },
       { name: "break:savings", description: `Show keepalive savings over the last ${LIVE_WINDOW_DAYS} days`, handler: guarded("break:savings", showSavings) },
       { name: "break:cleanup", description: "Show the keepalive log's disk use; --confirm erases the archive (events older than 30 days)", handler: guarded("break:cleanup", cleanup) },
+      soundCommand,
     ],
   });
   sessionId = session.sessionId;

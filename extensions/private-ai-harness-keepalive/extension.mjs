@@ -20,9 +20,10 @@
 // Commands: /break:long     compact now; keepalives pause until you type again.
 //           /break:exit     compact now, then exit Copilot CLI (cancelled on failure
 //                           or if you send a new message while compacting).
-//           /break:off      no keepalives or wait capping for the rest of this session.
+//           /break:toggle   toggle keepalives and wait capping off or on ([on|off]).
 //           /break:savings  keepalive savings over the live window (last 30 days).
 //           /break:cleanup  show the event log's disk use; --confirm erases the archive.
+//           /sound:toggle   toggle hook audio (assets/sounds/) off or on ([on|off|status]).
 // Config:   PRIVATE_AI_HARNESS_KEEPALIVE=off disables the extension.
 //           ~/.private-ai-harness/keepalive.json or PRIVATE_AI_HARNESS_KEEPALIVE_*
 //           (_CAP_USD, _LEAD_SECONDS, _IMPLICIT_TTL_SECONDS, _TTL_SECONDS, _ARM).

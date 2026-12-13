@@ -893,6 +893,82 @@ export async function selftest() {
         cleared && !r.st.turnActive && r.st.betweenTurns);
       r.dispose();
     }
+
+    // 11. /break:toggle switches keepalives & wait capping off and back on, persisting across reloads.
+    {
+      let t = Date.UTC(2026, 11, 9, 15, 0, 0);
+      const cli = { pid: 1010, startedAt: "t10" };
+      const stStore = mkStore("break-toggle");
+      const host1 = makeFakeHost("sess-toggle");
+      const r1 = await runKeepalive({
+        joinSession: host1.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: cli, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      host1.emit({ id: "t1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host1.emit({ ephemeral: true, type: "assistant.usage", data: { model: "claude-opus-5.5", inputTokens: 200_000, cacheExpiresAt: new Date(t + 300_000).toISOString(), copilotUsage: usage } });
+      host1.emit({ id: "t2", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+
+      await host1.getCommands()["break:toggle"]({});
+      const offAfterFirst = r1.st.off === true && existsSync(join(rtOffDir, "sess-toggle"));
+      const uncappedWhileOff = host1.getHooks().onPreToolUse({ toolName: "bash", toolArgs: { command: "x", initial_wait: 600 } }) === undefined;
+      t += 275_000; // within lead (25s left) while off -> lapsed, no send
+      await r1.tick();
+      const noSendWhileOff = host1.sent.length === 0;
+      r1.dispose();
+
+      // Reload while off keeps off=true; toggling back on removes sentinel & rescues still-warm cache.
+      const host2 = makeFakeHost("sess-toggle", { persisted: host1.persisted });
+      const r2 = await runKeepalive({
+        joinSession: host2.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t + 1000, cliIdentity: cli, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      const stayedOffAcrossReload = r2.st.off === true;
+      await host2.getCommands()["break:toggle"]({ args: "bogus" });
+      const badArgIgnored = r2.st.off === true && host2.notes.some((n) => n.level === "warning" && n.msg.includes("unknown argument"));
+      await host2.getCommands()["break:toggle"]({});
+      const backOn = r2.st.off === false && !existsSync(join(rtOffDir, "sess-toggle"));
+      const cappedAgain = host2.getHooks().onPreToolUse({ toolName: "task", toolArgs: { mode: "sync" } })?.modifiedArgs?.mode === "background";
+      await r2.tick();
+      const rescuedWarmCache = host2.sent.length === 1;
+      await host2.getCommands()["break:toggle"]({ args: "off" });
+      const explicitOff = r2.st.off === true && existsSync(join(rtOffDir, "sess-toggle"));
+      await host2.getCommands()["break:toggle"]({ args: "on" });
+      const explicitOn = r2.st.off === false && !existsSync(join(rtOffDir, "sess-toggle"));
+      check("/break:toggle: switches off/on, persists across reload, rescues still-warm cache, handles args",
+        !("break:off" in host1.getCommands()) && offAfterFirst && uncappedWhileOff && noSendWhileOff &&
+        stayedOffAcrossReload && badArgIgnored && backOn && cappedAgain && rescuedWarmCache && explicitOff && explicitOn);
+      r2.dispose();
+    }
+
+    // 12. /sound:toggle flips beep-disabled sentinel (even when keepalive is disabled).
+    {
+      let t = Date.UTC(2026, 11, 9, 16, 0, 0);
+      const stStore = mkStore("sound-toggle");
+      const sentinel = join(rtDir, "beep-disabled");
+      const host = makeFakeHost("sess-sound");
+      const r = await runKeepalive({
+        joinSession: host.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir,
+        beepDisabledFile: sentinel, env: { PRIVATE_AI_HARNESS_KEEPALIVE: "off" },
+        nowMs: () => t, cliIdentity: { pid: 1111, startedAt: "t11" }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false,
+      });
+      const cmd = host.getCommands()["sound:toggle"];
+      await cmd({});
+      const muted = existsSync(sentinel);
+      await cmd({ args: "status" });
+      const statusOff = host.notes.at(-1)?.msg.includes("OFF");
+      await cmd({});
+      const unmuted = !existsSync(sentinel);
+      await cmd({ args: "off" });
+      const explicitOff = existsSync(sentinel);
+      await cmd({ args: "on" });
+      const explicitOn = !existsSync(sentinel);
+      await cmd({ args: "wat" });
+      const badArg = host.notes.at(-1)?.level === "warning";
+      check("/sound:toggle: flips beep-disabled sentinel and stays available when keepalive is off",
+        typeof cmd === "function" && muted && statusOff && unmuted && explicitOff && explicitOn && badArg);
+      r.dispose();
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

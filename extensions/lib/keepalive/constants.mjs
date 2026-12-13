@@ -78,4 +78,5 @@ export const STATE_DIR = join(LOG_DIR, "state");
 export const LEGACY_LOG_FILE = join(HOME, "keepalive.jsonl");
 export const CONFIG_FILE = join(HOME, "keepalive.json");
 export const OFF_DIR = join(HOME, "keepalive-off");
+export const BEEP_DISABLED_FILE = join(HOME, "beep-disabled");
 export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");

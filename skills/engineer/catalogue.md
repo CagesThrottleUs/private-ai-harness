@@ -160,6 +160,7 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | `using-superpowers` | Finding and invoking skills on Claude Code, Codex, Copilot, or Gemini | How skills load and which tool names map on each host |
 | `writing-skills` | Creating or editing a skill | A skill tested against the failure it exists to prevent |
 | `caveman` | You want terse, low-token replies | A compressed output mode |
+| `sound-toggle` | You want to mute, unmute, toggle, or check harness hook audio (`assets/sounds/`) | Flips `~/.private-ai-harness/beep-disabled` across Claude Code, Copilot, Codex, and opencode |
 
 ## Subagents
 

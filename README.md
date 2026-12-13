@@ -60,6 +60,7 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `closing-review-loops` | `/closing-review-loops` | Close a review round to zero negotiable rounds — batch findings, fix once, internal self-review clean before re-triggering any external reviewer, push once; re-checks cumulative size/cohesion every round and reports a commits/LOC receipt |
 | `requesting-code-review` | `/requesting-code-review` | How to request a review; gates external re-trigger on `closing-review-loops` |
 | `review` | `/review`, `/review auto` | Multi-dimension review; auto lists every reviewer and its purpose, selects relevant agents and codebase/diff scopes, and reports skipped agents without changing `/review all` |
+| `sound-toggle` | `/sound-toggle` | Toggle, mute, unmute, or check harness hook audio (`assets/sounds/` via `~/.private-ai-harness/beep-disabled`) across Claude Code, Copilot CLI, Codex, and opencode |
 | `feature-flags` | `/feature-flags` | For gradual rollout/A/B test/kill switch — OpenFeature SDK, naming conventions, flag registry, CI hygiene |
 | `infrastructure-as-code` | `/infrastructure-as-code` | When feature needs new infrastructure — Terraform/Pulumi with pinned versions, remote state, environment separation, tfsec CI |
 | `database-erd` | `/database-erd` | During HLD or writing-plans for DB changes — Mermaid erDiagram with entities, FKs, cardinality, index strategy |
@@ -151,7 +152,11 @@ session is the single Stop beep at the end.
 
 - Script: `scripts/hook-beep.sh`
 - Sounds: `assets/sounds/<Event>/default.mp3`, falls back to `assets/sounds/fallback.mp3`
-- Disable: create `~/.private-ai-harness/beep-disabled`, or set `PAH_BEEP_ENABLED=false`
+- Toggle on/off anytime:
+  - **Copilot CLI (instant, 0 tokens):** `/sound:toggle` (optional: `on`, `off`, `status`)
+  - **Claude Code / Codex / opencode:** `/sound-toggle` (optional: `on`, `off`, `status`)
+  - **Terminal:** `bash scripts/sound-toggle.sh [toggle|on|off|status]`
+  - All three flip the shared sentinel `~/.private-ai-harness/beep-disabled` (or override per-shell with `PAH_BEEP_ENABLED=false`)
 
 ### Copilot cache keepalive
 
@@ -191,7 +196,9 @@ warm automatically while you are away:
   parent CLI process. Typed mid-turn, it waits for the turn to end.
 - **`/compact`:** a successful manual compaction pauses keepalives the same
   way; automatic compactions and keepalive's own compactions don't.
-- **`/break:off`:** no keepalives or wait capping for the rest of the session.
+- **`/break:toggle`:** switch cache keepalives and wait capping off or on for
+  this session (optional `on` or `off` argument; persists across extension
+  reloads).
 - **`/break:savings`:** what keepalives saved over the last 30 days (the live
   window), per arm: saved − spent = net, each with the arithmetic behind it
   (returns × average rebuild avoided, keepalives × average cost), and a short
@@ -199,6 +206,9 @@ warm automatically while you are away:
 - **`/break:cleanup`:** show how much disk the event log uses (live window and
   archive). `/break:cleanup --confirm` erases the archive; the live window is
   kept.
+- **`/sound:toggle`:** toggle harness hook audio (`assets/sounds/`) off or on
+  across all hosts (optional `on`, `off`, or `status`; stays active even when
+  `PRIVATE_AI_HARNESS_KEEPALIVE=off`).
 
 Copilot loads plugin extensions from this checkout (entrypoint in
 `extensions/private-ai-harness-keepalive/extension.mjs`, modular library under

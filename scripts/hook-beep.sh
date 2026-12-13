@@ -17,8 +17,9 @@ set -o nounset -o pipefail -o errexit
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOUNDS_DIR="$SCRIPT_DIR/../assets/sounds"
+SENTINEL="${PAH_BEEP_SENTINEL:-$HOME/.private-ai-harness/beep-disabled}"
 
-if [[ -f "$HOME/.private-ai-harness/beep-disabled" ]]; then
+if [[ -f "$SENTINEL" ]]; then
   exit 0
 fi
 
