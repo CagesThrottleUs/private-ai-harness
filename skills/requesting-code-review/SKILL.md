@@ -7,7 +7,9 @@ description: Use when completing tasks, implementing major features, or before m
 
 Route to the right review agent(s) for what you've built. Reviews are mandatory before merge — the type and depth depend on what changed.
 
-**Core principle:** Review early, review often. After each task, not just at PR time.
+**Core principle:** Review early, review often — at milestones, across completed branches, and before merge.
+
+**Executing a plan?** `subagent-driven-development` and `executing-plans` end with a whole-branch review using [code-reviewer.md](code-reviewer.md) (and `finishing-a-development-branch` runs `/review all`). Follow their review steps rather than adding a separate review after each task.
 
 `pr-reviewer` walks every commit in the range, not just the aggregate diff — if it flags the range as too large to review thoroughly, split the PR before re-requesting review rather than pushing for a faster pass.
 
@@ -104,12 +106,6 @@ inherit it as a standing check even where it isn't spelled out per-agent.
 ```
 Runs pr-reviewer + spec-impl-reviewer + test-quality-reviewer + security-reviewer in parallel.
 
-### After each task (during subagent-driven development)
-```
-/review pr
-```
-Catch issues before they compound. Fix before moving to next task.
-
 ### Before merge (mandatory)
 ```
 /review all
@@ -186,7 +182,7 @@ See `design-principles/SKILL.md` → Review Checklist.
 
 ## Integration
 
-- **Subagent-driven development:** `/review pr` after each task
+- **Subagent-driven development / executing-plans:** uses [code-reviewer.md](code-reviewer.md) for the final whole-branch review — don't add a separate per-task `/review pr`
 - **pr-creator:** runs `/review all` automatically before creating PR (Step 5)
 - **finishing-a-development-branch:** runs `/review all` before merge/PR options
 - **Ad-hoc:** `/review <type>` any time during development

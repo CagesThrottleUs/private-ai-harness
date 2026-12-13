@@ -202,6 +202,9 @@ Skills are installed natively (symlinked into ~/.config/opencode/skills/) and
 auto-invoke like any other opencode skill — no manual reference needed.
 opencode registers skills by bare id: when a skill names another as
 `superpowers:<name>` or `private-ai-harness:<name>`, load it as `<name>`.
+For todos, use `todowrite` when available (`experimental.todo` on OpenCode 2),
+otherwise track the plan in a markdown file; when `apply_patch`/`patch` is
+unavailable for your model, use `write` and `edit`.
 
 Reviewer agents from `{repo_root}/agents/*.md` are adapted into opencode
 subagents in ~/.config/opencode/agents/, named `private-ai-harness-<name>`.

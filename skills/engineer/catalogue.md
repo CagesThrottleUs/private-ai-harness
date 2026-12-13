@@ -136,7 +136,7 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 |---|---|---|
 | `commit-discipline` | Writing a commit message | A Conventional Commit with a WHY body |
 | `pr-creator` | Opening a pull request | A drafted and opened PR |
-| `finishing-a-development-branch` | Work on a branch is done | Docs check, tests, review, then merge, PR, keep, or discard |
+| `finishing-a-development-branch` | Work on a branch is done | Docs check, tests, review, then merge, PR, or keep |
 | `github-workflows` | GitHub Actions or PR automation | Workflow patterns |
 | `ci-pipeline-setup` | A project or branch has no CI | A pipeline spec and config for the detected platform |
 | `deployment-workflow` | Preparing a change for production | Strategy, migration checklist, rollback, smoke tests, runbook, release notes |

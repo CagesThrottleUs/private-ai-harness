@@ -13,6 +13,8 @@ Load plan, review critically, execute all tasks, report when complete.
 
 **Narration:** between steps, narrate at most one short line — tool results carry the record.
 
+**Never on main:** if you are on `main` or `master`, your first action is to create a branch for this plan before touching any file (a worktree via `using-git-worktrees`, or at least `git switch -c <plan-file-basename>`), and make every commit there. This needs no permission — do it and keep going. Commit on `main` only when your human partner has said in so many words to work on `main` ("execute the plan", "implement it", and "go ahead" are requests to do the work, not consent to put it on `main`). Name the branch in your final message.
+
 **Note:** Tell your human partner that Superpowers works much better with access to subagents. The quality of its work will be significantly higher if run on a platform with subagent support (such as Claude Code or Codex). If subagents are available, use superpowers:subagent-driven-development instead of this skill.
 
 ## The Process
@@ -34,9 +36,9 @@ Conversation memory does not survive compaction; the ledger is your recovery map
 ### Step 2: Execute Tasks
 
 For each task:
-1. Extract task brief: run `skills/subagent-driven-development/scripts/task-brief PLAN_FILE N`
+1. Extract task brief: run `bash skills/subagent-driven-development/scripts/task-brief PLAN_FILE N`
    by its absolute path (inside the installed harness plugin), from the working tree you're executing in
-   — read the printed file path; do not paste task text into context
+   — read the printed file path (it opens with the plan header and Global Constraints, followed by `---` and the task text); do not paste task text into context
 2. Mark as in_progress
 2. Follow each step exactly (plan has bite-sized steps)
 3. Run verifications as specified
@@ -47,11 +49,13 @@ For each task:
 8. If the task created a component with external dependencies (DB, queue, cache, external HTTP): say its unit tests don't verify the contract with the real dependency, and ask the user whether to add integration tests now with `integration-testing` (recommended) or later. If no one can answer, add them.
 8. If the task created a new API endpoint or service component: say it has no logging, metrics, SLOs, or runbook yet, and ask whether to run `observability-standards` now or before deploy. If no one can answer, note it in the progress ledger and the final summary.
 9. Mark as completed
-10. Append to ledger: `echo "Task N: complete" >> "$(git rev-parse --git-path executing-plans)/progress.md"`
+10. Append to ledger with test command, exit status, and summary: `echo "Task N: complete (tests: <cmd> -> exit 0 — <last line>)" >> "$(git rev-parse --git-path executing-plans)/progress.md"`
 
 ### Step 3: Complete Development
 
-After all tasks complete and verified, suggest `finishing-a-development-branch` as the next tool: it checks that docs match the behavior, verifies tests, runs the review gate, and presents merge/PR options. The user decides.
+Before declaring tasks done, finish the plan's closing sections: the last task's brief ends at the first plan-level heading after it (`task-brief` names it on stderr), so nothing from there on was in any brief. Read those sections in the plan and run every check they name, comparing each `Expected:` line (plan-authoring notes like self-review or execution handoff are not steps).
+
+After all tasks and closing checks pass, suggest `finishing-a-development-branch` as the next tool: it checks that docs match the behavior, verifies tests, runs the review gate, and presents merge/PR options. The user decides.
 
 ## When to Stop and Ask for Help
 

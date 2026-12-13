@@ -13,6 +13,12 @@ Guide completion of development work by presenting clear options and handling ch
 
 **Announce at start:** "I'm using the finishing-a-development-branch skill to complete this work."
 
+## Never-committed files are not yours to delete
+
+A file in a worktree that was never committed (anything `git status --porcelain` lists) exists nowhere else: not on any branch, not in git history, not recoverable. Do not delete it yourself, by any route: no `rm`, no `git clean`, no `git stash`, no `git checkout`/`git restore`, no `git worktree remove --force`. "Clean up", "remove the worktree", and "delete the branch" do not cover these files. Only your human partner's answer about these specific files does.
+
+If you ask and get no answer (the question is skipped, the session is non-interactive, or they don't reply), the answer is **keep them**: leave the files and their worktree in place, finish the rest of the work, and end your turn with the file list and the question.
+
 ## The Process
 
 ### Step 0: Wiki Sync Check
@@ -134,30 +140,7 @@ The aggregated summary is written to `.ai/YYYY-MM-DD-<feature-slug>/reports/repo
 This is the authoritative branch verdict. `pr-creator` consumes it — do not run
 the suite again downstream.
 
-**Dispatch additional reviewers** for changed artifact types — run in parallel with `/review all`:
-
-| If diff contains | Agent | Key inputs |
-|-----------------|-------|------------|
-| `.github/workflows/`, `.gitlab-ci.yml`, `Jenkinsfile`, `.ai/*/ci/` | `ci-reviewer` | `CI_CONFIG_PATH`, `PROJECT_ROOT` |
-| `tests/performance/` | `load-test-reviewer` | `SCRIPT_PATH`, `SPEC_PATH`, `SLO_PATH` |
-| `tests/visual/` | `visual-regression-reviewer` | `TEST_FILES`, `SNAPSHOT_DIR` |
-| `tests/chaos/` | `chaos-reviewer` | `TEST_FILES`, `HLD_PATH` |
-| `.*github/workflows.*dast.*\.yml`, `.zap/` | `dast-reviewer` | `CI_CONFIG_PATH`, `OPENAPI_PATH` |
-| `wiki/guides/incident-response.md`, `wiki/guides/postmortem-template.md` | `incident-response-reviewer` | `PROCESS_PATH`, `POSTMORTEM_PATH` |
-| `wiki/ONBOARDING.md` | `onboarding-reviewer` | `ONBOARDING_PATH`, `HLD_PATH` |
-| `wiki/architecture/*versioning*`, `wiki/guides/api-versioning*` | `api-versioning-reviewer` | `ADR_PATH`, `POLICY_PATH`, `OPENAPI_PATH` |
-| `api/`, `.proto`, `openapi.` | `api-contract-reviewer` | `SPEC_PATH`, `PROTOCOL`, `SPEC_SOURCE_PATH` |
-| `tests/integration/` | `integration-test-reviewer` | `TEST_FILES`, `SPEC_PATH` |
-| `.ai/*/deployment/` | `deployment-reviewer` | `ROLLBACK_PATH`, `SMOKE_TEST_PATH`, `RUNBOOK_PATH` |
-| `.ai/*/observability/`, `wiki/guides/alerts`, `wiki/guides/runbooks/` | `observability-reviewer` | `SLO_PATH`, `ALERTS_PATH`, `RUNBOOK_DIR` |
-| `.ai/*/hld/` | `hld-reviewer` | `HLD_PATH`, `SPEC_PATH` |
-| `tests/e2e/` | `e2e-reviewer` + `accessibility-reviewer` | `TEST_FILES`, `SPEC_PATH`, `BUSINESS_CONTEXT_PATH` |
-| `wiki/guides/feature-flag-registry.md` | `feature-flag-reviewer` | `REGISTRY_PATH`, `CODE_PATH` |
-| `infra/` | `iac-reviewer` | `IAC_DIR`, `TOOL` |
-| `.ai/*/lld/*-schema.md` | `database-erd-reviewer` | `ERD_PATH`, `SPEC_PATH` |
-| `.ai/*/lld/*-sequences.md` | `sequence-diagram-reviewer` | `DIAGRAM_PATH`, `HLD_PATH`, `SPEC_PATH` |
-
-Run: `git diff <base-branch>...HEAD --name-only` to detect which artifact types changed. Dispatch matching reviewers in parallel. All Critical findings from all agents block merge.
+**Dispatch additional reviewers** for changed artifact types — read [references/artifact-reviewers.md](references/artifact-reviewers.md), check `git diff <base-branch>...HEAD --name-only`, and dispatch matching reviewers in parallel with `/review all`. All Critical findings from all agents block merge.
 
 **If any agent returns Critical:** Stop. Do not present merge/PR options.
 ```
@@ -195,6 +178,22 @@ GIT_COMMON=$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
 # before cleanup (Step 6) needs this value
 WORKTREE_PATH=$(git rev-parse --show-toplevel)
 ```
+
+If `GIT_DIR != GIT_COMMON`, list files that exist only in this worktree:
+
+```bash
+git status --porcelain -uall
+```
+
+If it prints anything, the worktree cannot be cleaned up until your human partner decides what happens to those files (see Step 6). Tests and the chosen integration can still go ahead.
+
+Plan workspaces and persisted brainstorm sessions self-ignore, so `git status` omits them and `git worktree remove` deletes them without refusing. From the top of the worktree, check for surviving directories there too:
+
+```bash
+find .ai/sdd .ai/brainstorm .superpowers/sdd .superpowers/brainstorm -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true
+```
+
+Each printed directory (an unfinished or sibling plan workspace, or a persisted `--project-dir` brainstorm session) counts alongside the `git status` listing above and stops cleanup until your human partner decides (see Step 6).
 
 This determines which menu to show and how cleanup works:
 
@@ -284,6 +283,8 @@ Use the `pr-creator` skill — it handles spec linkage, commit-msg.sh compliance
 3. Consume the review verdict written in Step 1.5 (does not re-dispatch)
 4. Create PR as draft or ready based on review results
 
+If a plan executor's final message listed deferred minors or parked findings, copy those lines into the PR description under `## Deferred Items`: that is where your human partner reviews, and it outlives the session.
+
 **Do NOT clean up worktree** — user needs it alive to iterate on PR feedback.
 
 #### Option 3: Keep As-Is
@@ -343,7 +344,9 @@ that directory change.
 
 **If `GIT_DIR == GIT_COMMON`:** Normal repo, no worktree to clean up. Done.
 
-**If worktree path is under `.worktrees/`, `worktrees/`, or `~/.config/superpowers/worktrees/`:** Superpowers created this worktree — we own cleanup.
+**If `WORKTREE_PATH` is under `.worktrees/`, `worktrees/`, `~/.config/superpowers/worktrees/`, or under the worktree directory your instructions declare:** We own cleanup:
+
+Run the block below only when both Step 2 checks, re-run against `"$WORKTREE_PATH"` (`git -C "$WORKTREE_PATH" status --porcelain -uall` and `find "$WORKTREE_PATH/.ai/sdd" "$WORKTREE_PATH/.ai/brainstorm" "$WORKTREE_PATH/.superpowers/sdd" "$WORKTREE_PATH/.superpowers/brainstorm" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true`), print nothing (`git worktree remove` deletes self-ignored `.ai/sdd/` and `.ai/brainstorm/` without refusing):
 
 ```bash
 MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-toplevel)
@@ -351,6 +354,27 @@ cd "$MAIN_ROOT"
 git worktree remove "$WORKTREE_PATH"
 git worktree prune  # Self-healing: clean up any stale registrations
 ```
+
+**If removal is refused** (`contains modified or untracked files`), or Step 2 listed files or workspaces: the worktree holds files that exist nowhere else — uncommitted plans, notes, scratch work, or saved sessions. Stop cleanup here. Leave the worktree, its files, and its branch exactly as they are, and ask:
+
+```
+Merged and tested. I stopped before removing the worktree, because these
+files in <path> were never committed and exist nowhere else (not in git
+history):
+
+<file list>
+
+a. Commit them to <branch>, then I remove the worktree
+b. Move them into <main repo root>, then I remove the worktree
+c. Delete them permanently
+d. Leave the worktree as it is
+
+Which?
+```
+
+Act only on the choice they pick. No answer means (d), leave the worktree. Never pick (c), delete, for them, and never describe deleted files as recoverable.
+
+Directories under `.ai/sdd/`, `.ai/brainstorm/`, or `.superpowers/` are local scratch and mockups, not branch commits — move them into `<main repo root>`, delete them, or leave the worktree as it is; never commit or force-add (`git add -f`) them. Once both Step 2 checks print nothing, remove the worktree.
 
 **Otherwise:** The host environment (harness) owns this workspace. Do NOT remove it. If your platform provides a workspace-exit tool, use it. Otherwise, leave the workspace in place.
 
@@ -372,7 +396,13 @@ git worktree prune  # Self-healing: clean up any stale registrations
 | "They seem done with this feature — I'll offer to discard it" | The menu is complete as written. Discard happens only when your human partner asks for it in so many words. |
 | "'Yeah, get rid of it' counts as confirmation" | Only the typed word `discard` authorizes deletion. |
 | "The PR is up, so the worktree is clutter now" | PR feedback gets fixed in that worktree. It stays until the work lands. |
-| "This other worktree looks stale — I'll clean it too" | Clean up only worktrees under `.worktrees/`, `worktrees/`, or `~/.config/superpowers/worktrees/`. Everything else belongs to the host. |
+| "This other worktree looks stale — I'll clean it too" | Clean up only worktrees under `.worktrees/`, `worktrees/`, `~/.config/superpowers/worktrees/`, or under the worktree directory your instructions declare. Everything else belongs to the host. |
+| "Removal refused — `--force` is just finishing the cleanup" | The refusal means files exist only in that worktree. `--force` destroys them permanently. Show your human partner and ask. |
+| "I'll delete the untracked files first, so removal works without `--force`" | Same loss as `--force`. `rm`, `git clean`, and `git stash` are all deletion here. Show the list and ask. |
+| "They said clean up, so that covers these files" | They asked to clean up a worktree. They have not seen these files. Ask about the files. |
+| "I asked, the question was skipped, so I'll use my judgment" | A skipped question is not a yes. Keep the files, leave the worktree, ask in your final message. |
+| "They're only scratch notes" | You can't know what they're worth. Only your human partner can. |
+| "They can be restored from git history" | Never-committed files are not in git history. Once deleted, they are gone. |
 | "The merged-result failure is probably flaky" | A failing merged result stops everything. Branch and worktree stay put while you investigate. |
 | "The base branch is obviously main" | Confirm the fork point or ask. Merging into the wrong base is expensive to undo. |
 | "The push was rejected — force-push will fix it" | A rejected push means the remote moved. Investigate; force-push only on your human partner's explicit request. |

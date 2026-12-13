@@ -16,9 +16,9 @@ model is too expensive to spend on coordination:
 - The orchestrator dispatches its own implementers and reviewers per Model
   Selection above. The workspace and ledger live on disk, so nothing is lost
   to the extra layer.
-- Its final message must carry the **Completion Report** and every pre-flight
-  ruling **verbatim** — that relay is how the decisions reach your human
-  partner. Relay it, do not summarize it.
+- Its final message must carry the **Completion Report**, "Rulings I made",
+  and "Deferred minors" lists **verbatim** — those lists are how the decisions
+  reach your human partner. Relay them, do not summarize them.
 
 Nest a whole plan, never a single task's dispatch — one task buys nothing and
 adds a seat.

@@ -30,7 +30,7 @@ For open-ended questions ("describe your problem"), continue using prose — the
 - If the project is too large for a single spec, help the user decompose into sub-projects: what are the independent pieces, how do they relate, what order should they be built? Then brainstorm the first sub-project through the normal design flow. Each sub-project gets its own spec → plan → implementation cycle.
 - For appropriately-scoped projects, ask questions one at a time to refine the idea
 - Ask only when the answer would change what gets built and nothing already answers it; otherwise state your call as a proposal they can correct
-- Ask why first (open, nothing to pick from) when they haven't said; once you know why, show named choices with trade-offs and your pick
+- When they haven't said why: if the request and project make it plain, state your reading (`"I think…"`) so they can correct it; otherwise ask why first (open, nothing to pick from). Once why is on the table, show named choices with trade-offs and your pick
 - Only one question per message - if a topic needs more exploration, break it into multiple questions
 - Process steps (writing up, file locations, looking further, how to show something) are your calls: do them and say so
 - Focus on understanding: purpose, why, constraints, success criteria, and who owns the how-it-gets-made choices

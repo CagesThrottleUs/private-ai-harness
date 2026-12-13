@@ -25,11 +25,11 @@ digraph brainstorming {
     "Invoke writing-plans skill" [shape=doublecircle];
 
     "Explore project context" -> "Everything in request?";
-    "Everything in request?" -> "Do it, say what you did" [label="yes"];
+    "Everything in request?" -> "Do it, say what you did" [label="yes / standalone 1-file"];
     "Everything in request?" -> "Look, then first message:\necho+findings+why/choice/short design" [label="no"];
     "Look, then first message:\necho+findings+why/choice/short design" -> "Converse + play back\n(do recon; offer spike/visuals)";
     "Converse + play back\n(do recon; offer spike/visuals)" -> "Size the work";
-    "Size the work" -> "Do it, say what you did" [label="quick, clear"];
+    "Size the work" -> "Do it, say what you did" [label="quick, clear / shown whole (approved)"];
     "Size the work" -> "Short design doc,\nuser approves" [label="small change"];
     "Short design doc,\nuser approves" -> "Invoke writing-plans skill";
     "Size the work" -> "Propose 2-3 approaches" [label="feature/project"];

@@ -110,7 +110,7 @@ Independence buys nothing if the independent test is vacuous.
 ```markdown
 # [Feature Name] Implementation Plan
 
-> **For agentic workers:** implement this plan task-by-task with `subagent-driven-development` (recommended) or `executing-plans`; ask the user which if they haven't said. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** implement this plan task-by-task with `subagent-driven-development` or `executing-plans`; ask the user which if they haven't said. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Spec:** [exact path to the spec this plan implements, e.g. `.ai/2026-08-13-feature-design/specs/specs-feature-design.md` — or "N/A" with reason for a spec-less trivial change. SDD reads this file at setup, so a plan conflict is resolved against the design's actual text, not guessed at.]
 
@@ -156,7 +156,7 @@ you skipped the check.]
 
 **Files:**
 - Create: `exact/path/to/file.py`
-- Modify: `exact/path/to/existing.py:123-145`
+- Modify: `exact/path/to/existing.py`
 - Test: `tests/exact/path/to/test.py`
 
 **Interfaces:**
@@ -195,7 +195,7 @@ Expected: PASS
 
 ```bash
 git add tests/path/test.py src/path/file.py
-git commit -m "feat: add specific feature"
+git commit -m "add specific feature"
 ```
 ````
 

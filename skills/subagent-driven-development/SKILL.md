@@ -77,7 +77,7 @@ digraph process {
 
 ## Pre-Flight Plan Review
 
-Before dispatching Task 1, read [references/preflight.md](references/preflight.md) and run the scan it describes. Ledger the result either way.
+Before dispatching Task 1, read [references/branch-guard.md](references/branch-guard.md) (create a branch first if on `main`/`master`) and [references/preflight.md](references/preflight.md), and run the scan it describes. Ledger the result either way.
 
 ## Oracle-Independent Tasks (Critical tier)
 
@@ -135,9 +135,10 @@ prints back — stays resident in your context for the rest of the session
 and is re-read on every later turn. Hand artifacts over as files:
 
 - **Task brief:** before dispatching an implementer, run this skill's
-  `scripts/task-brief PLAN_FILE N` by its absolute path, from the working
+  `bash scripts/task-brief PLAN_FILE N` by its absolute path, from the working
   tree you're executing in (or pass `-C DIR` first to target another
-  worktree) — it extracts the task's full text to a
+  worktree) — it writes the plan header (whose Global Constraints bind
+  every task) and the task's full text to a
   uniquely named file and prints the path. Compose the dispatch so the
   brief stays the single source of requirements. Your dispatch should
   contain: (1) one line on where this task fits in the project; (2) the
@@ -163,9 +164,9 @@ sequences — the single most expensive failure observed. Track progress in
 a ledger file, not only in todos.
 
 - Each plan owns a workspace: at skill start, run this skill's
-  `scripts/sdd-workspace PLAN_FILE` by its absolute path, from the working
+  `bash scripts/sdd-workspace PLAN_FILE` by its absolute path, from the working
   tree you're executing in — it prints the plan's git-ignored
-  directory (`<repo-root>/.ai/<feature-slug>/sdd/`), home to every
+  directory (`<repo-root>/.ai/sdd/<plan-basename>/`), home to every
   artifact for THIS plan: ledger, briefs, reports, review packages.
   Another plan's directory is never yours to read or write.
 - Check for this plan's ledger at `<workspace>/progress.md`. If its first
@@ -182,7 +183,8 @@ a ledger file, not only in todos.
   when your context no longer remembers creating them. After compaction,
   trust the ledger and `git log` over your own recollection.
 - `git clean -fdx` will destroy the workspace (it's git-ignored scratch); if
-  that happens, recover from `git log`.
+  that happens, recover the completed tasks from `git log`. Rulings and
+  deferred minors are not in git: they are lost.
 
 ## Prompt Templates
 

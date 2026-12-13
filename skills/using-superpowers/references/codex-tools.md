@@ -30,6 +30,12 @@ If the requested custom agent is unavailable, read `agents/<name>.md` from the
 plugin and spawn a general-purpose agent with that file's body as its
 instructions. Preserve every input named by the calling skill.
 
+When dispatching via `spawn_agent`, pass `fork_turns: "none"` for isolated
+subagents, custom `agent_type` roles, or `model` / `reasoning_effort`
+overrides — full-history forks (`fork_turns: "all"`, the default) copy your
+transcript into the child and reject `model`, `reasoning_effort`, and
+`agent_type` overrides.
+
 Current Codex releases enable subagent workflows by default. Do not require a
 legacy `features.multi_agent` flag. Respect any project or session rule that
 restricts delegation.
@@ -52,7 +58,17 @@ BRANCH=$(git branch --show-current)
 - `BRANCH` empty → detached HEAD (cannot branch/push/PR from sandbox)
 
 See `using-git-worktrees` Step 0 and `finishing-a-development-branch`
-Step 1 for how each skill uses these signals.
+Step 2 for how each skill uses these signals.
+
+In Codex App, a manual `git worktree add` leaves the App task bound to
+the parent checkout: its diff view, branch, and PR controls keep
+showing the parent while your commands write elsewhere. Native
+task/worktree tools may be deferred — search your tool catalog before
+deciding Step 1a does not apply. If you fall back to `git worktree add`
+anyway, tell your human partner before the first write. Codex CLI's
+`create_worktree` does not move the task either: run everything in the
+`workspaceRoot` it returns, and pass `ref` when you need a base other
+than the remote default branch.
 
 ## Codex App Finishing
 
