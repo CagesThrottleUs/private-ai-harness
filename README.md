@@ -179,7 +179,10 @@ warm automatically while you are away:
   the spend. On an explicit expiry, a keepalive that finds the prompt changed
   (a new canvas, tool, or instruction) rebuilds the cache and is left out of the
   spend once per away period; on an estimated implicit TTL, a cold keepalive
-  counts in full so the stop rule trips immediately.
+  stops immediately at turn end without auto-compacting a cold cache and pauses
+  implicit keepalives for that model in the session (as does a full cold eviction
+  inside the implicit window), re-arming only if you lower `implicitTtlSeconds`
+  or a later return past the hold window hits warm.
 - **Mid-turn:** no message reaches the model while a tool blocks, so a 10-minute
   build would expire the cache. A main-agent pre-tool hook caps sync `bash`
   `initial_wait`, `read_bash` `delay`, and `read_agent` (`wait: true`) `timeout`

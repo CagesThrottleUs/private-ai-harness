@@ -95,11 +95,11 @@ function addBounded(set, key, max = 200) {
 function createInitialState() {
   return {
     expiresAtMs: null, handledExpiryMs: null, betweenTurns: false, turnActive: false, lastTurnEnd: 0,
-    realExpiresAtMs: null, ttlMs: null, implicitExpiry: false,
+    realExpiresAtMs: null, ttlMs: null, implicitExpiry: false, implicitBlockedTtlMs: null,
     model: null, selectedModel: null, modelCache: {},
-    away: null, pendingReturn: null, stopped: false, compactedAway: false,
+    away: null, pendingReturn: null, stopped: false, compactedAway: false, turnIdleMs: 0,
     context: 0, prices: emptyPrices(),
-    spent: 0, count: 0, inKeepalive: false, keepaliveTurnUsd: 0, breakId: null, breakStartedAt: 0,
+    spent: 0, count: 0, inKeepalive: false, keepaliveImplicit: false, keepaliveTurnUsd: 0, breakId: null, breakStartedAt: 0,
     keepaliveTurnRead: 0, keepaliveTurnWrite: 0, lastKeepaliveUsd: null, forgivenUsd: 0,
     paused: false, off: false, sending: false,
     pendingCompact: null, activeCompaction: null, compacting: false, compactingStartedAt: 0,
@@ -190,7 +190,7 @@ export async function runKeepalive(deps = {}) {
   let shadow = arm === "control";
   const st = createInitialState();
   const resetBreak = () => Object.assign(st, {
-    spent: 0, count: 0, keepaliveTurnUsd: 0, keepaliveTurnRead: 0, keepaliveTurnWrite: 0,
+    spent: 0, count: 0, keepaliveImplicit: false, keepaliveTurnUsd: 0, keepaliveTurnRead: 0, keepaliveTurnWrite: 0,
     lastKeepaliveUsd: null, forgivenUsd: 0, compactedAway: false,
   });
 
@@ -230,21 +230,47 @@ export async function runKeepalive(deps = {}) {
 
   function settleActiveKeepaliveTurn({ replay = false } = {}) {
     if (!st.inKeepalive) return;
-    if (!replay && !shadow && st.keepaliveTurnUsd > 0) {
+    const explicitExpiry = !st.keepaliveImplicit;
+    const coldImplicit = !explicitExpiry && st.keepaliveTurnWrite > st.keepaliveTurnRead;
+    if (!replay && !shadow && (st.keepaliveTurnUsd > 0 || coldImplicit)) {
       st.spent += st.keepaliveTurnUsd;
       const before = st.forgivenUsd;
-      Object.assign(st, settleKeepaliveTurn({
+      const settled = settleKeepaliveTurn({
         turnUsd: st.keepaliveTurnUsd, readTokens: st.keepaliveTurnRead,
         writeTokens: st.keepaliveTurnWrite, forgivenUsd: st.forgivenUsd,
-        explicitExpiry: !st.implicitExpiry,
-      }));
+        explicitExpiry,
+      });
+      st.forgivenUsd = settled.forgivenUsd;
+      st.lastKeepaliveUsd = settled.lastKeepaliveUsd;
       if (st.forgivenUsd !== before) {
         log({ kind: "rebuilt", breakId: st.breakId, count: st.count, costUsd: st.forgivenUsd,
           cacheReadTokens: st.keepaliveTurnRead, cacheWriteTokens: st.keepaliveTurnWrite });
         note(`rebuilt the cache on keepalive ${st.count} (the prompt changed): ${usd(st.forgivenUsd)} not counted toward the stop limit.`);
+      } else if (settled.implicitMiss) {
+        Object.assign(st, { expiresAtMs: null, ttlMs: null, implicitExpiry: false, handledExpiryMs: null });
+        const limit = stopLimitUsd({ context: st.context, prices: st.prices, capUsd: config.capUsd });
+        const stopCount = st.pendingReturn ? st.pendingReturn.keepalives : st.count;
+        const stopSpent = st.pendingReturn ? st.pendingReturn.keepaliveUsd + st.keepaliveTurnUsd : st.spent;
+        log({
+          kind: "stop", reason: "implicit-miss", arm, breakId: st.pendingReturn?.breakId ?? st.breakId,
+          configVersion: configVersion(config), model: st.model, context: st.context, prices: { ...st.prices },
+          spent: stopSpent, forgivenUsd: st.forgivenUsd, next: st.lastKeepaliveUsd, limit,
+          count: stopCount, expiresAt: null, implicitExpiry: true,
+        });
+        if (st.pendingReturn) {
+          st.pendingReturn.stopped = true;
+        } else {
+          st.paused = true;
+          st.stopped = true;
+          note(`stopping after ${st.count} keepalive(s): ${usd(st.spent)} spent on a cold implicit cache; skipping auto-compaction and pausing implicit keepalives for ${st.model ?? "this model"}.`);
+        }
       }
+    } else if (replay && !explicitExpiry && st.implicitBlockedTtlMs != null && !st.pendingReturn) {
+      st.paused = true;
+      st.stopped = true;
     }
     st.inKeepalive = false;
+    st.keepaliveImplicit = false;
     const turnUsd = st.keepaliveTurnUsd;
     Object.assign(st, { keepaliveTurnUsd: 0, keepaliveTurnRead: 0, keepaliveTurnWrite: 0 });
     if (st.pendingReturn) {
@@ -270,7 +296,15 @@ export async function runKeepalive(deps = {}) {
       st.keepaliveTurnRead += u.cacheReadTokens ?? 0;
       st.keepaliveTurnWrite += rebuiltTokens(u, merged);
     }
-    if (!applyUsage(st, u, { now: replay ? ts : nowMs(), ttlSeconds: config.ttlSeconds, implicitTtlSeconds: config.implicitTtlSeconds })) return;
+    if (!applyUsage(st, u, {
+      now: replay ? ts : nowMs(),
+      ttlSeconds: config.ttlSeconds,
+      implicitTtlSeconds: config.implicitTtlSeconds,
+      leadSeconds: config.leadSeconds,
+      inKeepalive: st.inKeepalive,
+      idleMs: st.turnIdleMs,
+    })) return;
+    st.turnIdleMs = 0;
     if (!replay && st.away && !st.inKeepalive) {
       log({ kind: "return", ...returnRecord({ away: st.away, usage: u, prices: st.prices }) });
       st.away = null;
@@ -281,16 +315,19 @@ export async function runKeepalive(deps = {}) {
   function handleUserMessage(d, { replay, ts }) {
     if (isPassiveUserMessage(d)) return;
     if (d.source === SOURCE) {
+      if (!st.inKeepalive) st.keepaliveImplicit = Boolean(st.implicitExpiry);
       st.inKeepalive = true;
       st.betweenTurns = false;
+      st.turnIdleMs = 0;
       return;
     }
     if (!isHumanMessage(d)) {
-      Object.assign(st, { inKeepalive: false, away: null, pendingReturn: null, betweenTurns: false });
+      Object.assign(st, { inKeepalive: false, keepaliveImplicit: false, away: null, pendingReturn: null, betweenTurns: false, turnIdleMs: 0 });
       return;
     }
     const now = replay ? ts : nowMs();
     const wasAway = st.betweenTurns || st.inKeepalive;
+    st.turnIdleMs = wasAway && st.lastTurnEnd > 0 ? Math.max(0, now - st.lastTurnEnd) : 0;
     if (!replay && wasAway && st.lastTurnEnd > 0) openBreak();
     const keepaliveStillRunning = st.inKeepalive && st.turnActive;
     const awayObj = !replay && wasAway && st.breakId ? {
@@ -502,7 +539,10 @@ export async function runKeepalive(deps = {}) {
       saveState();
       return;
     }
-    Object.assign(st, { keepaliveTurnUsd: 0, keepaliveTurnRead: 0, keepaliveTurnWrite: 0 });
+    Object.assign(st, {
+      keepaliveImplicit: Boolean(st.implicitExpiry),
+      keepaliveTurnUsd: 0, keepaliveTurnRead: 0, keepaliveTurnWrite: 0,
+    });
     st.sending = true;
     saveState();
     log({ kind: "send", ...detail, count: st.count });
@@ -512,6 +552,7 @@ export async function runKeepalive(deps = {}) {
     } catch (err) {
       st.count = Math.max(0, st.count - 1);
       st.inKeepalive = false;
+      st.keepaliveImplicit = false;
       log({ kind: "send-error", detail: String(err?.message ?? err) });
     } finally {
       st.sending = false;

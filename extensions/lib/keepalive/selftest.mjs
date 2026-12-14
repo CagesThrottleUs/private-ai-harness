@@ -20,6 +20,7 @@ import {
   configVersion,
   decide,
   effectiveExpiryMs,
+  emptyPrices,
   exitsKeepalive,
   isCopilotCommand,
   isHumanMessage,
@@ -131,9 +132,12 @@ export async function selftest() {
     decide({ ...base, spent: 2 * coldTurn.turnUsd - again.forgivenUsd, next: again.lastKeepaliveUsd, limit: 1 }) === "stop");
   check("rebuild: a warm keepalive's cost is the next estimate",
     settleKeepaliveTurn({ turnUsd: 0.05, readTokens: 249_000, writeTokens: 400, forgivenUsd: 0 }).lastKeepaliveUsd === 0.05);
-  check("implicit rebuild: cold keepalive on implicit TTL is NOT forgiven so stop rule trips",
-    settleKeepaliveTurn({ turnUsd: 1.1, readTokens: 0, writeTokens: 350_000, forgivenUsd: 0, explicitExpiry: false }).forgivenUsd === 0 &&
-    settleKeepaliveTurn({ turnUsd: 1.1, readTokens: 0, writeTokens: 350_000, forgivenUsd: 0, explicitExpiry: false }).lastKeepaliveUsd === 1.1);
+  check("implicit rebuild: cold keepalive on implicit TTL flags implicitMiss to stop immediately",
+    (() => {
+      const s = settleKeepaliveTurn({ turnUsd: 1.1, readTokens: 0, writeTokens: 350_000, forgivenUsd: 0, explicitExpiry: false });
+      const w = settleKeepaliveTurn({ turnUsd: 0.05, readTokens: 349_000, writeTokens: 1_000, forgivenUsd: 0, explicitExpiry: false });
+      return s.forgivenUsd === 0 && s.lastKeepaliveUsd === 1.1 && s.implicitMiss === true && w.implicitMiss === false;
+    })());
 
   // Control arm over time.
   let sim = { ...base, expiresAtMs: 1_300_000, spent: 0, count: 0, keepaliveTurnUsd: 0, lastKeepaliveUsd: null };
@@ -191,6 +195,33 @@ export async function selftest() {
   check("usage checkpoint: modelCacheState updates active and stored models",
     applyUsageCheckpoint(uState, { modelCacheState: [{ modelId: "gemini-4-neon", cacheExpiresAt: new Date(950_000).toISOString() }, { modelId: "gpt-6.2-sol", cacheExpiresAt: new Date(2_000_000).toISOString() }] }, { now: 200_000, ttlSeconds: null }) &&
     uState.expiresAtMs === 950_000 && uState.modelCache["gpt-6.2-sol"]?.expiresAtMs === 2_000_000);
+  {
+    const impSt = { model: null, context: 0, expiresAtMs: null, realExpiresAtMs: null, ttlMs: null, implicitExpiry: false, implicitBlockedTtlMs: null, handledExpiryMs: null, lastKeepaliveUsd: null, prices: emptyPrices(), modelCache: {} };
+    const carbRates = [detail("input", 180_000, 4), detail("cache_read", 0, 0.2), detail("cache_write", 0, 0)];
+    const neonRates = [detail("input", 2_000, 3), detail("cache_read", 178_000, 0.15), detail("cache_write", 0, 0)];
+    applyUsage(impSt, { model: "gemini-4-carbon", inputTokens: 180_000, cacheReadTokens: 175_000, cacheExpiresAt: null, copilotUsage: { tokenDetails: carbRates } }, { now: 100_000, ttlSeconds: null, implicitTtlSeconds: 600 });
+    const armedInitially = impSt.implicitExpiry === true && impSt.expiresAtMs === 700_000;
+    // Partial prefix hit inside window (e.g. tool activated, static preamble cached) does NOT block.
+    applyUsage(impSt, { model: "gemini-4-carbon", inputTokens: 190_000, cacheReadTokens: 18_000, cacheExpiresAt: null, copilotUsage: { tokenDetails: carbRates } }, { now: 300_000, ttlSeconds: null, implicitTtlSeconds: 600, idleMs: 200_000 });
+    const partialKept = impSt.implicitExpiry === true && impSt.implicitBlockedTtlMs === null;
+    // Full eviction (cacheReadTokens === 0) inside [15s, 570s] blocks 600s implicit keepalives.
+    applyUsage(impSt, { model: "gemini-4-carbon", inputTokens: 200_000, cacheReadTokens: 0, cacheExpiresAt: null, copilotUsage: { tokenDetails: carbRates } }, { now: 560_000, ttlSeconds: null, implicitTtlSeconds: 600, idleMs: 260_000 });
+    const blockedByColdReturn = impSt.expiresAtMs === null && impSt.implicitExpiry === false && impSt.implicitBlockedTtlMs === 600_000;
+    // Short (<570s) warm return does NOT clear the 600s block; lowering implicitTtlSeconds to 180s DOES arm; switching to gemini-4-neon stays unblocked.
+    applyUsage(impSt, { model: "gemini-4-carbon", inputTokens: 202_000, cacheReadTokens: 200_000, cacheExpiresAt: null, copilotUsage: { tokenDetails: carbRates } }, { now: 650_000, ttlSeconds: null, implicitTtlSeconds: 600, idleMs: 90_000 });
+    const shortWarmKeepsBlock = impSt.expiresAtMs === null && impSt.implicitBlockedTtlMs === 600_000;
+    applyUsage(impSt, { model: "gemini-4-carbon", inputTokens: 203_000, cacheReadTokens: 201_000, cacheExpiresAt: null, copilotUsage: { tokenDetails: carbRates } }, { now: 660_000, ttlSeconds: null, implicitTtlSeconds: 180 });
+    const shorterTtlUnblocks = impSt.implicitExpiry === true && impSt.expiresAtMs === 840_000;
+    applyUsage(impSt, { model: "gemini-4-neon", inputTokens: 180_000, cacheReadTokens: 178_000, cacheExpiresAt: null, copilotUsage: { tokenDetails: neonRates } }, { now: 700_000, ttlSeconds: null, implicitTtlSeconds: 600 });
+    const siblingModelUnblocked = impSt.implicitExpiry === true && impSt.implicitBlockedTtlMs === null;
+    applyUsage(impSt, { model: "gemini-4-carbon", inputTokens: 204_000, cacheReadTokens: 202_000, cacheExpiresAt: null, copilotUsage: { tokenDetails: carbRates } }, { now: 710_000, ttlSeconds: null, implicitTtlSeconds: 600 });
+    const carbonStillBlockedAt600 = impSt.expiresAtMs === null && impSt.implicitBlockedTtlMs === 600_000;
+    // Warm return surviving >= 570s unblocks 600s implicit keepalives.
+    applyUsage(impSt, { model: "gemini-4-carbon", inputTokens: 205_000, cacheReadTokens: 203_000, cacheExpiresAt: null, copilotUsage: { tokenDetails: carbRates } }, { now: 1_300_000, ttlSeconds: null, implicitTtlSeconds: 600, idleMs: 590_000 });
+    const longWarmUnblocks = impSt.implicitExpiry === true && impSt.implicitBlockedTtlMs === null;
+    check("implicit circuit breaker: blocks on cold idle eviction, isolates per model, respects lower TTL & >=holdMs warm recovery",
+      armedInitially && partialKept && blockedByColdReturn && shortWarmKeepsBlock && shorterTtlUnblocks && siblingModelUnblocked && carbonStillBlockedAt600 && longWarmUnblocks);
+  }
   check("fusion non-root usage: review scope / critic / judge / auxiliary interactionTypes ignored",
     isNonRootUsage({ interactionType: "conversation-agent", fusion: { conversationScope: "review", phaseKind: "critic" } }) &&
     isNonRootUsage({ interactionType: "conversation-agent", fusion: { phaseKind: "judge" } }) &&
@@ -967,6 +998,126 @@ export async function selftest() {
       const badArg = host.notes.at(-1)?.level === "warning";
       check("/sound:toggle: flips beep-disabled sentinel and stays available when keepalive is off",
         typeof cmd === "function" && muted && statusOff && unmuted && explicitOff && explicitOn && badArg);
+      r.dispose();
+    }
+
+    // 13. Cold implicit keepalive (2fabc739 gemini-4-carbon bug): stops immediately on turn_end with zero
+    //     cold auto-compaction, blocks repeat 600s keepalives across reloads & short (<570s) warm returns,
+    //     while leaving other models unblocked.
+    {
+      let t = Date.UTC(2026, 11, 14, 4, 40, 23);
+      const cli = { pid: 22937, startedAt: "Mon Dec 14 09:48:40 2026" };
+      const stStore = mkStore("implicit-cold-stop");
+      let compacted = 0;
+      const host1 = makeFakeHost("sess-2fabc739", {
+        compactImpl: async () => { compacted += 1; return { success: true, tokensRemoved: 95_356, messagesRemoved: 55 }; },
+      });
+      const r1 = await runKeepalive({
+        joinSession: host1.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: cli, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      const carbWarm = {
+        totalNanoAiu: 25_612_700_000,
+        tokenDetails: [detail("input", 7_764, 4), detail("cache_read", 177_355, 0.2), detail("cache_write", 0, 0), detail("output", 9_480, 20)],
+      };
+      const carbColdKa = {
+        totalNanoAiu: 78_044_800_000,
+        tokenDetails: [detail("input", 194_817, 4), detail("cache_read", 0, 0.2), detail("cache_write", 0, 0), detail("output", 59, 20)],
+      };
+      host1.emit({ id: "c1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host1.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-carbon", inputTokens: 185_119, cacheReadTokens: 177_355, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: carbWarm } });
+      host1.emit({ id: "c2", timestamp: new Date(t + 500).toISOString(), type: "assistant.turn_end", data: {} });
+      t += 571_000;
+      await r1.tick();
+      const sentFirst = host1.sent.length === 1;
+      host1.emit({ id: "c3", timestamp: new Date(t + 100).toISOString(), type: "user.message", data: { source: SOURCE, content: PROMPT } });
+      host1.emit({ id: "c4", timestamp: new Date(t + 200).toISOString(), type: "assistant.turn_start", data: {} });
+      t += 28_000;
+      host1.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-carbon", initiator: "user", inputTokens: 194_817, cacheReadTokens: 0, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: carbColdKa } });
+      host1.emit({ id: "c5", timestamp: new Date(t + 400).toISOString(), type: "assistant.turn_end", data: {} });
+      const stoppedImmediately = r1.st.stopped === true && r1.st.paused === true &&
+        r1.st.expiresAtMs === null && r1.st.implicitBlockedTtlMs === 600_000;
+      const stopEv = stStore.read().find((e) => e.kind === "stop");
+      const openSummary = summarize(stStore.read());
+      const openSpentAccurate = near(openSummary.challenger?.spentUsd ?? 0, 0.780448);
+      // Waiting another 575s must neither send keepalive #2 nor run a cold auto-compaction.
+      t += 575_000;
+      await r1.tick();
+      const noColdCompaction = compacted === 0 && host1.sent.length === 1;
+      r1.dispose();
+
+      // Reload extension, human returns 89s after keepalive (warm at 89s < 570s), then goes idle again:
+      // gemini-4-carbon stays blocked on Break 2, while switching to gemini-4-neon still arms & sends.
+      const host2 = makeFakeHost("sess-2fabc739", { persisted: host1.persisted });
+      const r2 = await runKeepalive({
+        joinSession: host2.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: cli, playBeep: () => {}, tickIntervalMs: 0, registerSigterm: false,
+      });
+      // Simulate a short 89s warm return on gemini-4-carbon:
+      r2.st.lastTurnEnd = t - 89_000;
+      host2.emit({ id: "c6", timestamp: new Date(t).toISOString(), type: "user.message", data: { content: "next question" } });
+      host2.emit({ id: "c7", timestamp: new Date(t + 10).toISOString(), type: "assistant.turn_start", data: {} });
+      host2.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-carbon", initiator: "user", inputTokens: 126_035, cacheReadTokens: 123_410, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: carbWarm } });
+      host2.emit({ id: "c8", timestamp: new Date(t + 1000).toISOString(), type: "assistant.turn_end", data: {} });
+      t += 575_000;
+      await r2.tick();
+      const noRepeatKeepaliveOnBreak2 = host2.sent.length === 0 && r2.st.implicitBlockedTtlMs === 600_000;
+
+      // Switching to gemini-4-neon in the same session still arms and sends keepalives:
+      const neonWarm = {
+        totalNanoAiu: 6_000_000_000,
+        tokenDetails: [detail("input", 2_000, 3), detail("cache_read", 198_000, 0.15), detail("cache_write", 0, 0), detail("output", 50, 15)],
+      };
+      host2.emit({ id: "c9", timestamp: new Date(t).toISOString(), type: "session.model_change", data: { newModel: "gemini-4-neon" } });
+      host2.emit({ id: "c10", timestamp: new Date(t + 10).toISOString(), type: "user.message", data: { content: "on neon now" } });
+      host2.emit({ id: "c11", timestamp: new Date(t + 20).toISOString(), type: "assistant.turn_start", data: {} });
+      host2.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-neon", initiator: "user", inputTokens: 200_000, cacheReadTokens: 198_000, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: neonWarm } });
+      host2.emit({ id: "c12", timestamp: new Date(t + 500).toISOString(), type: "assistant.turn_end", data: {} });
+      t += 575_000;
+      await r2.tick();
+      const neonStillSends = host2.sent.length === 1;
+      check("gemini-4-carbon cold implicit keepalive (2fabc739): stops at turn_end without cold compaction, blocks repeat breaks across reload, isolates model",
+        sentFirst && stoppedImmediately && stopEv?.reason === "implicit-miss" && openSpentAccurate &&
+        noColdCompaction && noRepeatKeepaliveOnBreak2 && neonStillSends);
+      r2.dispose();
+    }
+
+    // 14. gemini-4-carbon cold human return inside implicit window (268s < 570s) + warm agent tool-loop
+    //     calls prevents even Keepalive #1 from firing on the subsequent >10m break.
+    {
+      let t = Date.UTC(2026, 11, 14, 5, 16, 25);
+      const stStore = mkStore("gemini-4-carbon-preblock");
+      const host = makeFakeHost("sess-66da0908");
+      const r = await runKeepalive({
+        joinSession: host.joinSession, store: stStore, stateDir: rtStateDir, offDir: rtOffDir, env: {},
+        nowMs: () => t, cliIdentity: { pid: 51260, startedAt: "Mon Dec 14 10:30:37 2026" }, playBeep: () => {},
+        tickIntervalMs: 0, registerSigterm: false,
+      });
+      const carbWarmLoop = {
+        totalNanoAiu: 13_150_000_000,
+        tokenDetails: [detail("input", 2_346, 4), detail("cache_read", 286_775, 0.2), detail("cache_write", 0, 0), detail("output", 3_239, 20)],
+      };
+      const carbColdReturn = {
+        totalNanoAiu: 123_466_800_000,
+        tokenDetails: [detail("input", 293_737, 4), detail("cache_read", 0, 0.2), detail("cache_write", 0, 0), detail("output", 2_986, 20)],
+      };
+      host.emit({ id: "p1", timestamp: new Date(t).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-carbon", initiator: "agent", inputTokens: 289_121, cacheReadTokens: 286_775, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: carbWarmLoop } });
+      host.emit({ id: "p2", timestamp: new Date(t + 500).toISOString(), type: "assistant.turn_end", data: {} });
+      // Human returns 268s (4m28s) later and hits 0 cached tokens on gemini-4-carbon, followed by a warm agent tool-loop call:
+      t += 268_000;
+      host.emit({ id: "p3", timestamp: new Date(t).toISOString(), type: "user.message", data: { content: "so we need a fix?" } });
+      host.emit({ id: "p4", timestamp: new Date(t + 10).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-carbon", initiator: "user", inputTokens: 293_737, cacheReadTokens: 0, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: carbColdReturn } });
+      host.emit({ id: "p5", timestamp: new Date(t + 200).toISOString(), type: "assistant.turn_end", data: {} });
+      host.emit({ id: "p6", timestamp: new Date(t + 210).toISOString(), type: "assistant.turn_start", data: {} });
+      host.emit({ ephemeral: true, type: "assistant.usage", data: { model: "gemini-4-carbon", initiator: "agent", inputTokens: 301_798, cacheReadTokens: 293_738, cacheWriteTokens: 0, cacheExpiresAt: null, copilotUsage: carbWarmLoop } });
+      host.emit({ id: "p7", timestamp: new Date(t + 500).toISOString(), type: "assistant.turn_end", data: {} });
+      // Now user steps away for >10m: within-turn warm agent call must NOT have cleared the block, so 0 keepalives fire.
+      t += 580_000;
+      await r.tick();
+      check("gemini-4-carbon cold idle return (<570s): within-turn warm agent calls keep block, preventing even keepalive #1",
+        host.sent.length === 0 && r.st.implicitBlockedTtlMs === 600_000 && r.st.expiresAtMs === null);
       r.dispose();
     }
   } finally {

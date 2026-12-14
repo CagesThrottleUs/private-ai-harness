@@ -66,10 +66,17 @@ export function nextCostUsd({ context, prices, lastKeepaliveUsd }) {
 // stop-rule spend once per away period and estimate the next keepalive as a warm
 // read; a second cold keepalive counts in full. On an estimated implicit TTL
 // (no server cacheExpiresAt), a cold keepalive means the cache is not holding
-// for that TTL, so count it immediately and let the stop rule trip.
+// for that TTL, so report `implicitMiss: true` to stop immediately at turn end.
 export function settleKeepaliveTurn({ turnUsd, readTokens, writeTokens, forgivenUsd, explicitExpiry = true }) {
-  if (explicitExpiry && writeTokens > readTokens && !(forgivenUsd > 0)) return { forgivenUsd: turnUsd, lastKeepaliveUsd: null };
-  return { forgivenUsd, lastKeepaliveUsd: turnUsd };
+  const cold = writeTokens > readTokens;
+  if (explicitExpiry && cold && !(forgivenUsd > 0)) {
+    return { forgivenUsd: turnUsd, lastKeepaliveUsd: null, implicitMiss: false };
+  }
+  return {
+    forgivenUsd,
+    lastKeepaliveUsd: turnUsd > 0 ? turnUsd : null,
+    implicitMiss: !explicitExpiry && cold,
+  };
 }
 
 // Returns "wait" | "lapsed" | "missed" | "no-price" | "stop" | "send".
@@ -160,8 +167,9 @@ function saveModelSlot(st) {
   if (!st.modelCache || !st.model) return;
   st.modelCache[st.model] = {
     expiresAtMs: st.expiresAtMs, realExpiresAtMs: st.realExpiresAtMs, ttlMs: st.ttlMs,
-    implicitExpiry: Boolean(st.implicitExpiry), handledExpiryMs: st.handledExpiryMs,
-    context: st.context, lastKeepaliveUsd: st.lastKeepaliveUsd, prices: { ...st.prices },
+    implicitExpiry: Boolean(st.implicitExpiry), implicitBlockedTtlMs: st.implicitBlockedTtlMs ?? null,
+    handledExpiryMs: st.handledExpiryMs, context: st.context, lastKeepaliveUsd: st.lastKeepaliveUsd,
+    prices: { ...st.prices },
   };
 }
 
@@ -179,6 +187,7 @@ export function activateModel(st, nextModel) {
       realExpiresAtMs: cached.realExpiresAtMs ?? null,
       ttlMs: cached.ttlMs ?? null,
       implicitExpiry: Boolean(cached.implicitExpiry),
+      implicitBlockedTtlMs: cached.implicitBlockedTtlMs ?? null,
       handledExpiryMs: cached.handledExpiryMs ?? null,
       context: cached.context > 0 ? cached.context : st.context,
       lastKeepaliveUsd: cached.lastKeepaliveUsd ?? null,
@@ -187,7 +196,7 @@ export function activateModel(st, nextModel) {
   } else {
     Object.assign(st, {
       expiresAtMs: null, realExpiresAtMs: null, ttlMs: null, implicitExpiry: false,
-      handledExpiryMs: null, lastKeepaliveUsd: null, prices: emptyPrices(),
+      implicitBlockedTtlMs: null, handledExpiryMs: null, lastKeepaliveUsd: null, prices: emptyPrices(),
     });
   }
   return true;
@@ -196,10 +205,18 @@ export function activateModel(st, nextModel) {
 // Updates cached model, expiry, context and prices from a main-agent
 // assistant.usage (or replayed session.usage_record) event. Returns false for
 // compaction, subagent, or HydraFusion review-phase usage.
-export function applyUsage(st, data, { now, ttlSeconds, implicitTtlSeconds = 0 }) {
+export function applyUsage(st, data, {
+  now,
+  ttlSeconds,
+  implicitTtlSeconds = 0,
+  leadSeconds = DEFAULTS.leadSeconds,
+  inKeepalive = false,
+  idleMs = 0,
+}) {
   if (isNonRootUsage(data)) return false;
   if (data?.model && modelChanged(st.model, data.model)) activateModel(st, data.model);
   else if (data?.model && !st.model) st.model = data.model;
+  const prevImplicit = Boolean(st.implicitExpiry && st.expiresAtMs != null);
   if (data?.inputTokens > 0) st.context = data.inputTokens;
   const p = tokenPrices(data?.copilotUsage);
   for (const [k, v] of Object.entries(p)) if (v != null) st.prices[k] = v;
@@ -209,10 +226,26 @@ export function applyUsage(st, data, { now, ttlSeconds, implicitTtlSeconds = 0 }
     st.expiresAtMs = effectiveExpiryMs(expires, now, ttlSeconds);
     st.ttlMs = st.expiresAtMs - now;
     st.implicitExpiry = false;
+    st.implicitBlockedTtlMs = null;
   } else if (data && ("cacheExpiresAt" in data ? data.cacheExpiresAt == null : !st.realExpiresAtMs)) {
     st.realExpiresAtMs = null;
-    if (implicitTtlSeconds > 0 && hasCacheSavings(st.prices)) {
-      const estimated = now + implicitTtlSeconds * 1000;
+    const implicitMs = implicitTtlSeconds > 0 ? implicitTtlSeconds * 1000 : 0;
+    const holdMs = Math.max(MIN_QUIET_MS, implicitMs - leadSeconds * 1000);
+    const read = data.cacheReadTokens ?? 0;
+    const rebuilt = rebuiltTokens(data, st.prices);
+    const warm = read + rebuilt > 0 && read >= rebuilt;
+    if (inKeepalive) {
+      if (rebuilt > read && implicitMs > 0) st.implicitBlockedTtlMs = implicitMs;
+      else if (warm) st.implicitBlockedTtlMs = null;
+    } else if (idleMs >= MIN_QUIET_MS) {
+      if (warm && implicitMs > 0 && idleMs >= holdMs) st.implicitBlockedTtlMs = null;
+      else if (prevImplicit && implicitMs > 0 && idleMs <= holdMs && read === 0 && rebuilt > 0) {
+        st.implicitBlockedTtlMs = implicitMs;
+      }
+    }
+    const blocked = st.implicitBlockedTtlMs != null && implicitMs >= st.implicitBlockedTtlMs;
+    if (!blocked && implicitTtlSeconds > 0 && hasCacheSavings(st.prices)) {
+      const estimated = now + implicitMs;
       st.expiresAtMs = effectiveExpiryMs(estimated, now, ttlSeconds);
       st.ttlMs = st.expiresAtMs - now;
       st.implicitExpiry = true;
@@ -239,7 +272,7 @@ export function applyUsageCheckpoint(st, data, { now, ttlSeconds }) {
     if (st.modelCache) {
       const prev = st.modelCache[id] ?? { context: 0, prices: emptyPrices(), lastKeepaliveUsd: null, handledExpiryMs: null };
       if (!prev.realExpiresAtMs || expires >= prev.realExpiresAtMs) {
-        st.modelCache[id] = { ...prev, realExpiresAtMs: expires, expiresAtMs: eff, ttlMs: eff - now, implicitExpiry: false };
+        st.modelCache[id] = { ...prev, realExpiresAtMs: expires, expiresAtMs: eff, ttlMs: eff - now, implicitExpiry: false, implicitBlockedTtlMs: null };
       }
     }
     if (id === st.model && (!st.realExpiresAtMs || expires >= st.realExpiresAtMs)) {
@@ -247,6 +280,7 @@ export function applyUsageCheckpoint(st, data, { now, ttlSeconds }) {
       st.expiresAtMs = eff;
       st.ttlMs = eff - now;
       st.implicitExpiry = false;
+      st.implicitBlockedTtlMs = null;
       updated = true;
     }
   }
