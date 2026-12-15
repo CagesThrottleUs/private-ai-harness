@@ -85,6 +85,7 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `using-git-worktrees` | `/using-git-worktrees` | Parallel branches without stash churn |
 | `using-superpowers` | `/using-superpowers` | Leverage MCP tools effectively |
 | `verification-before-completion` | `/verification-before-completion` | Verify before marking done |
+| `visual-pdf-artifacts` | `/visual-pdf-artifacts` | Human-facing specs, architecture reviews, plans, work summaries, comprehension maps, and Feynman explanations as paired editable HTML + vector-SVG PDFs (16:9 deck or Editorial Letter/A4) with Chrome DOM/SVG overflow gate, Ghostscript visual inspection, and CTM-aware Acrobat comment iteration loop |
 | `writing-plans` | `/writing-plans` | Plan documents that agents can execute |
 | `writing-skills` | `/writing-skills` | Author new skills |
 

@@ -28,11 +28,11 @@ Bring the "theirs" pile in one message, most important first. Update the spec wi
 
 ## User Review Gate
 
-After the spec review loop passes, ask the user to review the written spec before proceeding:
+After the spec review loop passes, offer/use `visual-pdf-artifacts` (Editorial Letter/A4 mode for REQ specs; 16:9 deck for design pitches) to pair the committed Markdown spec with an annotation-ready `<spec-basename>.html` + `<spec-basename>.pdf` for human review, then ask the user to review:
 
-> "Spec written and committed to `<path>`. Please review it and let me know if you want to make any changes before we start writing out the implementation plan."
+> "Spec written and committed to `<path>` (paired visual PDF at `<pdf-path>`). Please review it — you can reply here or add comments directly in Acrobat — and let me know if you want to make any changes before we start writing out the implementation plan."
 
-Wait for the user's response. If they request changes, make them and re-run the spec review loop. Only proceed once the user approves.
+Wait for the user's response. If they add Acrobat comments, run `visual-pdf-artifacts`'s comment-extraction loop, regenerate the PDF in-place, sync the changes into the paired `.md` spec, and re-run the spec review loop if requirements changed. Only proceed once the user approves.
 
 ## Implementation Handoff
 

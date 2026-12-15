@@ -117,7 +117,7 @@ You MUST create a task for each of these items and complete them in order:
 8. **Spec self-review** — quick inline check for placeholders, contradictions, ambiguity, scope (see below)
 9. **Run spec-quality-gate** — invoke `spec-quality-gate` skill, which dispatches `spec-quality-reviewer` agent with fresh context; fix all FAIL items before proceeding
 10. **Builder check** — dispatch a fresh subagent with `builder-check-prompt.md`; sort its questions into answered / minor / theirs (see below)
-11. **User reviews written spec** — ask user to review the spec file before proceeding
+11. **User reviews written spec** — offer `visual-pdf-artifacts` for a paired `.html`/`.pdf` review copy (see `references/after-design.md`) before proceeding
 12. **Transition to architecture or implementation** — for architectural changes (new services, data models, external integrations, security boundaries): invoke `high-level-design` skill. For non-architectural changes (bug fixes, config, isolated utilities): invoke `writing-plans` directly.
 
 ## Process Flow
@@ -138,7 +138,7 @@ Before Checklist step 7, read `references/after-design.md` and `references/requi
 - Write the REQ-format spec (`.ai/YYYY-MM-DD-<topic-slug>/specs/specs-<topic-slug>-design.md` unless overridden) with incremented `spec_id` (`SPEC-N`) and `north_star` copied from the business-context doc (or `N/A — <reason>`), then commit **by path** so nothing else already staged goes in with it: `git add -- "<path>" && git commit -m "<message>" -- "<path>"`.
 - Run `pre-lint.sh`, fix mechanical issues inline, then invoke `spec-quality-gate` (`spec-quality-reviewer`) and fix all FAIL items.
 - Dispatch a fresh subagent with `builder-check-prompt.md` and the spec path; sort questions into **answered already** (add to spec), **minor** (settle as your call, `ASM-NNN`), and **theirs** (ask once in a single message, update spec, re-run `spec-quality-gate` if requirements changed).
-- Ask the user to review the committed spec and wait for approval before invoking `high-level-design` (architectural changes) or `writing-plans` (non-architectural changes).
+- Ask the user to review the committed spec — offering `visual-pdf-artifacts` for a paired `.html`/`.pdf` review copy (see `references/after-design.md`) — and wait for approval before invoking `high-level-design` or `writing-plans`.
 
 ## Visual Companion
 

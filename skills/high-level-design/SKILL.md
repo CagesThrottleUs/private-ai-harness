@@ -63,7 +63,7 @@ missing requirements at the top of the HLD.
 10. **Write ADR files** — one per decision, committed to `wiki/architecture/`
 11. **Write HLD document** — all sections assembled, committed to `.ai/YYYY-MM-DD-<feature-slug>/hld/`
 12. **Run `hld-reviewer` agent** — fix all Critical and Important findings before presenting
-13. **Human review gate** — present for approval. Do NOT invoke `writing-plans` until approved.
+13. **Human review gate** — offer/use `visual-pdf-artifacts` in **16:9 widescreen presentation deck** mode (mental model → today → problem model with `↓ Possible Solution` → proposed architecture → safety/trade-offs → staged rollout + inline Decision bubbles with "Our Recommendation" → appendix) to pair the `.md` HLD with an annotation-ready `.html` + `.pdf`, then present for approval. Do NOT invoke `writing-plans` until approved.
 14. **Resolve open questions** — all must be decided or explicitly deferred before `writing-plans`
 
 ---
@@ -141,21 +141,21 @@ Fix all **Critical** and **Important** findings before presenting. Advisory find
 
 ## Human Approval Gate
 
-After `hld-reviewer` passes, present to human:
+After `hld-reviewer` passes, pair the Markdown HLD with a visually crafted **16:9 widescreen review deck** using `visual-pdf-artifacts` (`.ai/YYYY-MM-DD-<feature-slug>/hld/hld-<feature-slug>.html` + `.pdf`) when presenting to the human (or offer it if they prefer plain Markdown), then present:
 
-> "HLD committed to `.ai/YYYY-MM-DD-<feature-slug>/hld/hld-<feature-slug>.md`. ADRs committed to `wiki/architecture/`. `hld-reviewer` passed with [N advisory findings — listed below].
+> "HLD committed to `.ai/YYYY-MM-DD-<feature-slug>/hld/hld-<feature-slug>.md` (paired 16:9 review PDF at `.ai/YYYY-MM-DD-<feature-slug>/hld/hld-<feature-slug>.pdf`). ADRs committed to `wiki/architecture/`. `hld-reviewer` passed with [N advisory findings — listed below].
 >
 > Key decisions made: [list 3–5 most consequential ADRs].
 >
 > Open questions remaining: [list, or 'none'].
 >
-> Please review and approve. Once approved, `writing-plans` is the natural next tool."
+> Please review and approve (reply here or annotate the PDF in Acrobat). Once approved, `writing-plans` is the natural next tool."
 
 The HLD is a proposal until the human approves it; silence is not approval.
 Don't start `writing-plans` from it on your own: suggest it once the HLD is
 approved, and let the user decide.
 
-If the human requests changes: update HLD and affected ADRs, re-run `hld-reviewer`, re-present.
+If the human requests changes (directly or via Acrobat PDF comments extracted through `visual-pdf-artifacts`): update the paired `.html`/`.pdf` in-place, sync the `.md` HLD and affected ADRs, re-run `hld-reviewer`, and re-present.
 
 ---
 

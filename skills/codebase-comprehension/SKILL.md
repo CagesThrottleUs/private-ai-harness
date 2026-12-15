@@ -94,6 +94,8 @@ Correct any misunderstanding before the next phase starts. A wrong map produces 
 
 Write the confirmed comprehension to `.ai/<id>/comprehension.md`. Downstream phases (brainstorming, writing-plans) read this file instead of re-doing structural analysis.
 
+For human review or onboarding a complex subsystem, offer/use `visual-pdf-artifacts` (Editorial Letter/A4 mode for bounded features; 16:9 widescreen deck for subsystem-wide maps) to pair `comprehension.md` with an annotation-ready `.ai/<id>/comprehension.html` + `.pdf` featuring inline vector SVG call-chain/data-flow diagrams and Acrobat comment support.
+
 ## What this is NOT
 
 - Not a code review — that is `requesting-code-review`
