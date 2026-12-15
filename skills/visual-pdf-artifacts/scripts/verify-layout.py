@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Automated DOM + SVG Bounding-Box, Presentation Geometry & Closure Gate for visual-pdf-artifacts.
+"""Automated DOM + SVG Bounding-Box, Presentation Geometry, Density & Closure Gate for visual-pdf-artifacts.
 
 Runs Headless Chrome `--dump-dom` with an injected verification script to enforce:
   (a) Zero HTML elements inside <svg> (both static raw-HTML check and live DOM check)
-  (b) Every .slide body stays cleanly above .slide-foot (and within slide bounds)
+  (b) Every .slide body stays cleanly above its footer (.slide-foot, [data-slide-footer], or direct <footer>) and within slide bounds
   (c) Zero horizontal or vertical scroll overflow on slides, pages, panels, tables, and bubbles
   (d) Every SVG <text> getBBox() stays within its containing <rect> and parent <svg> viewBox
   (e) Landscape presentation geometry: explicit landscape @page size (e.g. 13.333in 7.5in)
       and .slide frames present (blocks accidental A4/Letter portrait dumps unless --allow-portrait)
   (f) Self-contained, closed document: zero external http(s) CSS/JS/img/@import dependencies,
       zero broken images, and zero unfinished placeholder markers (TBD, Lorem ipsum, [insert ...])
+  (g) Per-slide canvas density telemetry (verticalReachPct & canvasFillPct) to surface wasted negative space
 
 Usage:
     python3 verify-layout.py <input.html> [--json] [--allow-portrait]
@@ -199,7 +200,7 @@ INJECTED_GATE_JS = r"""
 (function () {
   function runChecks() {
     var violations = [];
-    var stats = { slides: 0, pages: 0, svgs: 0, svgTexts: 0, containersChecked: 0 };
+    var stats = { slides: 0, pages: 0, svgs: 0, svgTexts: 0, containersChecked: 0, slideFill: [] };
 
     function describeEl(el) {
       if (!el) return "(unknown)";
@@ -242,19 +243,45 @@ INJECTED_GATE_JS = r"""
       });
     });
 
-    // (b) Every .slide body stays above .slide-foot (and inside .slide)
+    // (b) Every .slide body stays above its footer (and inside .slide) + measure canvas density
     var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
     stats.slides = slides.length;
+
+    function findSlideFooter(slide) {
+      var explicit = slide.querySelector(".slide-foot, [data-slide-footer]");
+      if (explicit) return explicit;
+      var direct = Array.prototype.slice.call(slide.children);
+      for (var i = direct.length - 1; i >= 0; i--) {
+        if (direct[i].tagName && direct[i].tagName.toLowerCase() === "footer") {
+          return direct[i];
+        }
+      }
+      return null;
+    }
+
+    function hasVisibleChrome(el, slideBg) {
+      var cs = getComputedStyle(el);
+      var bg = cs.backgroundColor || "";
+      var hasBg = bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent" && bg !== slideBg;
+      var hasBorder =
+        parseFloat(cs.borderTopWidth) > 0 ||
+        parseFloat(cs.borderRightWidth) > 0 ||
+        parseFloat(cs.borderBottomWidth) > 0 ||
+        parseFloat(cs.borderLeftWidth) > 0;
+      return hasBg || hasBorder;
+    }
+
     slides.forEach(function (slide, idx) {
       var sr = slide.getBoundingClientRect();
-      var foot = slide.querySelector(".slide-foot");
+      var scs = getComputedStyle(slide);
+      var foot = findSlideFooter(slide);
       var limitBottom = sr.bottom;
       if (foot && isVisible(foot)) {
         var fr = foot.getBoundingClientRect();
         if (fr.bottom > sr.bottom + 1.5) {
           violations.push({
             gate: "slide-footer",
-            target: "slide#" + (idx + 1) + " > .slide-foot",
+            target: "slide#" + (idx + 1) + " > " + describeEl(foot).replace(/^slide#\d+\s*>\s*/, ""),
             message: "Footer bottom (" + fr.bottom.toFixed(1) + ") exceeds slide bottom (" + sr.bottom.toFixed(1) + ")."
           });
         }
@@ -296,6 +323,81 @@ INJECTED_GATE_JS = r"""
           message: "Slide horizontal scroll overflow: scrollWidth=" + slide.scrollWidth + " > clientWidth=" + slide.clientWidth + "."
         });
       }
+
+      // Measure visual canvas occupancy inside the safe body area (advisory telemetry)
+      var padL = parseFloat(scs.paddingLeft) || 0;
+      var padR = parseFloat(scs.paddingRight) || 0;
+      var padT = parseFloat(scs.paddingTop) || 0;
+      var padB = parseFloat(scs.paddingBottom) || 0;
+      var bodyLeft = sr.left + padL;
+      var bodyRight = sr.right - padR;
+      var bodyTop = sr.top + padT;
+      var bodyBottom = Math.min(limitBottom, sr.bottom - (foot ? 0 : padB));
+      var bodyW = Math.max(1, bodyRight - bodyLeft);
+      var bodyH = Math.max(1, bodyBottom - bodyTop);
+      var cols = 24, rows = 14;
+      var grid = new Uint8Array(cols * rows);
+      var maxBottom = bodyTop;
+
+      function markRect(r) {
+        var x1 = Math.max(bodyLeft, r.left);
+        var x2 = Math.min(bodyRight, r.right);
+        var y1 = Math.max(bodyTop, r.top);
+        var y2 = Math.min(bodyBottom, r.bottom);
+        if (x2 <= x1 || y2 <= y1) return;
+        if (y2 > maxBottom) maxBottom = y2;
+        var c1 = Math.max(0, Math.floor(((x1 - bodyLeft) / bodyW) * cols));
+        var c2 = Math.min(cols - 1, Math.floor(((x2 - bodyLeft - 0.01) / bodyW) * cols));
+        var r1 = Math.max(0, Math.floor(((y1 - bodyTop) / bodyH) * rows));
+        var r2 = Math.min(rows - 1, Math.floor(((y2 - bodyTop - 0.01) / bodyH) * rows));
+        for (var rr = r1; rr <= r2; rr++) {
+          for (var cc = c1; cc <= c2; cc++) {
+            grid[rr * cols + cc] = 1;
+          }
+        }
+      }
+
+      var slideBg = scs.backgroundColor || "";
+      var visualNodes = Array.prototype.slice.call(slide.querySelectorAll("*"));
+      visualNodes.forEach(function (el) {
+        if (foot && (el === foot || foot.contains(el))) return;
+        var tag = el.tagName ? el.tagName.toLowerCase() : "";
+        if (tag === "script" || tag === "style" || !isVisible(el)) return;
+        if (el.namespaceURI === "http://www.w3.org/2000/svg" && tag !== "svg") return;
+        var er = el.getBoundingClientRect();
+        if (tag === "svg" || tag === "img" || tag === "table" || tag === "hr" || tag === "canvas" || hasVisibleChrome(el, slideBg)) {
+          // Ignore full-canvas decorative wrappers covering >= 96% of body area without direct content
+          if (!(er.width >= bodyW * 0.96 && er.height >= bodyH * 0.96 && tag !== "svg" && tag !== "table")) {
+            markRect(er);
+          }
+        }
+        // Capture direct non-whitespace text node rects
+        if (tag !== "svg") {
+          for (var n = el.firstChild; n; n = n.nextSibling) {
+            if (n.nodeType === 3 && n.nodeValue && n.nodeValue.trim()) {
+              try {
+                var range = document.createRange();
+                range.selectNodeContents(n);
+                var rects = range.getClientRects();
+                for (var ri = 0; ri < rects.length; ri++) {
+                  markRect(rects[ri]);
+                }
+              } catch (e) {}
+            }
+          }
+        }
+      });
+
+      var filled = 0;
+      for (var gi = 0; gi < grid.length; gi++) filled += grid[gi];
+      var verticalReachPct = Math.round(Math.max(0, Math.min(1, (maxBottom - bodyTop) / bodyH)) * 100);
+      var canvasFillPct = Math.round((filled / (cols * rows)) * 100);
+      stats.slideFill.push({
+        slide: idx + 1,
+        verticalReachPct: verticalReachPct,
+        canvasFillPct: canvasFillPct,
+        sparse: idx > 0 && (verticalReachPct < 60 || canvasFillPct < 28)
+      });
     });
 
     // (c) Zero horizontal or vertical scroll overflow on pages, panels, cards, tables, bubbles
@@ -599,15 +701,16 @@ def verify_html(html_path: Path, allow_portrait: bool = False) -> dict[str, Any]
 
 
 def run_selftest() -> int:
-    """Verify clean 16:9 deck (PASS), all layout gates (FAIL), A4 portrait rejection (FAIL), and self-contained gate (FAIL)."""
+    """Verify clean 16:9 deck (PASS + density telemetry), all layout gates (FAIL), A4 portrait rejection (FAIL), and self-contained gate (FAIL)."""
     good_html = """<!doctype html>
 <html><head><meta charset="utf-8"><style>
 @page { size: 13.333in 7.5in; margin: 0; }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; background: #FAF9F5; }
-.slide { width: 13.333in; height: 7.5in; padding: 36px 48px 52px; position: relative; display: flex; flex-direction: column; }
-.panel { background: #FFF; border: 1px solid #E2E0D8; border-radius: 10px; padding: 16px; }
-.slide-foot { position: absolute; left: 48px; right: 48px; bottom: 16px; height: 24px; font-size: 11px; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #F7F8FA; }
+.slide { width: 13.333in; height: 7.5in; padding: 36px 48px 52px; position: relative; display: flex; flex-direction: column; gap: 16px; }
+.panel { background: #FFF; border: 1px solid #D8DEE9; border-radius: 6px; padding: 16px; flex: 1; }
+.tiny { background: #FFF; border: 1px solid #D8DEE9; padding: 10px; width: 220px; }
+footer { position: absolute; left: 48px; right: 48px; bottom: 16px; height: 24px; font-size: 11px; }
 </style></head><body>
 <section class="slide">
   <div class="panel">
@@ -616,7 +719,11 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #FAF9F5; }
       <text x="100" y="45" text-anchor="middle" font-size="14" fill="#161614"><tspan>Clean SVG</tspan></text>
     </svg>
   </div>
-  <footer class="slide-foot">Selftest 1 / 1</footer>
+  <footer>Selftest 1 / 2</footer>
+</section>
+<section class="slide">
+  <div class="tiny">Sparse slide</div>
+  <footer>Selftest 2 / 2</footer>
 </section>
 </body></html>
 """
@@ -676,6 +783,10 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #FAF9F5; }
 
         good_res = verify_html(good_path)
         assert good_res["passed"], f"Expected clean doc to PASS, got: {good_res}"
+        fills = good_res["stats"].get("slideFill", [])
+        assert len(fills) == 2, f"Expected 2 slideFill entries, got: {fills}"
+        assert not fills[0]["sparse"], f"Expected slide#1 not sparse, got: {fills[0]}"
+        assert fills[1]["sparse"], f"Expected sparse slide#2 to be flagged, got: {fills[1]}"
 
         bad_res = verify_html(bad_path)
         assert not bad_res["passed"], "Expected broken doc to FAIL"
@@ -694,12 +805,12 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #FAF9F5; }
         sc_msgs = [v["message"] for v in unclosed_res["violations"] if v["gate"] == "self-contained"]
         assert len(sc_msgs) >= 2, f"Expected >=2 self-contained violations (external link + TBD); got {unclosed_res['violations']}"
 
-    print("verify-layout selftest PASS (clean 16:9 passed; broken doc hit svg-html/slide-footer/overflow/svg-bbox; portrait A4 blocked by default; external deps + TBD blocked)")
+    print("verify-layout selftest PASS (clean 16:9 + density telemetry passed; broken doc hit svg-html/slide-footer/overflow/svg-bbox; portrait A4 blocked by default; external deps + TBD blocked)")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify DOM overflow, slide footer clearance, 16:9 geometry, self-containment, and SVG bounding boxes.")
+    parser = argparse.ArgumentParser(description="Verify DOM overflow, slide footer clearance, 16:9 geometry, canvas density, self-containment, and SVG bounding boxes.")
     parser.add_argument("html", nargs="?", help="Path to HTML source file")
     parser.add_argument("--json", action="store_true", help="Print full JSON report")
     parser.add_argument("--allow-portrait", action="store_true", help="Allow portrait/non-slide page geometry (only when user explicitly requested a portrait handout)")
@@ -732,6 +843,12 @@ def main() -> int:
             print(f"FAIL: {html_path.name} ({len(result['violations'])} violation(s))")
             for v in result["violations"]:
                 print(f"  [{v['gate']}] {v['target']}: {v['message']}")
+        sparse_slides = [sf for sf in st.get("slideFill", []) if sf.get("sparse")]
+        for sf in sparse_slides:
+            print(
+                f"  [density-note] slide#{sf['slide']}: verticalReach={sf['verticalReachPct']}%, "
+                f"canvasFill={sf['canvasFillPct']}% — inspect PNG for wasted negative space."
+            )
     return 0 if result["passed"] else 1
 
 

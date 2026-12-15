@@ -5,133 +5,172 @@ description: >
   or learning — specs, RFCs, architecture reviews, HLDs, implementation plans,
   work summaries, codebase comprehension maps, or Feynman/teacher explanations —
   or when the user says they added comments to a PDF in Acrobat. Authors a
-  self-contained, closed 16:9 soft-aesthetic presentation PDF paired with an
-  editable HTML source, draws on installed frontend design skills (impeccable,
-  taste-skill, emil-design-eng), enforces automated DOM/SVG/geometry/closure
-  verification and Ghostscript visual self-inspection before handoff, and runs
-  an Acrobat CTM-aware comment-reading iteration loop.
+  self-contained, closed-loop 16:9 presentation PDF paired with an editable HTML
+  source, lets the agent choose a fresh, non-slop visual identity per deck
+  (drawing on impeccable, taste-skill, and emil-design-eng), enforces intentional
+  2D canvas density, logical rigor (explicit rationale, assumptions, and open
+  decision points), automated DOM/SVG/geometry/closure verification, Ghostscript
+  PNG self-inspection, and a CTM-aware Acrobat comment-reading iteration loop.
 user-invocable: true
 ---
 
 # Visual PDF Artifacts & Acrobat Comment Loop
 
 Deliver human-facing specs, architecture reviews, plans, work summaries,
-comprehension maps, and learning explanations as **soft-aesthetic, 16:9
-widescreen presentation PDFs** paired with an editable HTML source — never as
-full A4/Letter portrait walls of text, raw Markdown dumps, or pandoc exports.
+comprehension maps, and learning explanations as **self-contained, logically
+closed 16:9 widescreen presentation PDFs** paired with an editable HTML source —
+never as A4/Letter portrait walls of text, raw Markdown dumps, or pandoc exports.
 
-When a skill also requires a machine-checked Markdown artifact (e.g. a REQ spec
-for `spec-quality-gate`, an HLD for `hld-reviewer`, or a plan for
+**Content and reasoning come first; design exists to make the logic effortless to
+inspect and challenge.** Every deck must feel intentionally designed for *its*
+topic and day — never stamped from one recurring template — while holding an
+uncompromising bar for analytical completeness, visual clarity, and reviewability.
+
+When another skill also requires a machine-checked Markdown artifact (e.g., a
+REQ spec for `spec-quality-gate`, an HLD for `hld-reviewer`, or a plan for
 `plan-reviewer`), keep that `.md` artifact intact and pair it with `<name>.html`
-+ `<name>.pdf` for the human review step.
++ `<name>.pdf` for human review.
 
 ---
 
-## 1. Presentation Format Contract (Always 16:9 Deck by Default)
+## 1. Content & Epistemic Standard (Closed-Loop Rigor)
 
-**Every PDF artifact is a 16:9 widescreen presentation deck** (`@page { size: 13.333in 7.5in; margin: 0; }` → `960 × 540 pt`, one `<section class="slide">` per page):
+Before picking colors or drawing boxes, get the argument airtight. Every PDF MUST
+be **sound, logical, and closed in itself** — a reader opening *only* the PDF
+with zero chat history, zero open IDE, and no companion file must be able to
+understand the full picture, audit the reasoning, challenge any assumption, and
+make every required decision.
 
-- **Applies to every document type** — architecture reviews, HLDs, REQ specs,
-  RFCs, implementation plans, work summaries, codebase comprehension maps, and
-  Feynman/teacher explanations.
-- **Never emit portrait A4 or Letter documents** unless the user explicitly asks
-  for a printable portrait handout (in which case pass `--allow-portrait` to
-  `render-pdf.sh` / `verify-layout.py`; the gate blocks portrait output by
-  default).
-- **One focused idea per slide:** aim for ~50–60% visual structure (inline
-  vector SVG diagrams, comparison bars, numbered problem/solution grids,
-  tiered ladders, matrices, or staged roadmaps) paired with crisp, scannable
-  copy and generous negative space.
-- **Persistent `.slide-foot` navigation bar on every slide:** document title/ID
-  on the left, horizontal breadcrumb trail of every slide's short label in the
-  center (current slide bolded), and `N / M` slide counter on the right.
-
-### Closed, Sound Standalone Document Standard
-
-Every generated PDF MUST be **sound and closed in itself** — a reader opening
-*only* the PDF, with zero chat history, zero open IDE, and no companion file,
-must understand the full picture, verify every claim, and make every required
-decision:
-
-1. **Title + Executive Evidence upfront (Slide 1):** bold headline with an
-   accent emphasis phrase, concise lede, 2×2 metadata strip (ticket/goal/owner/
-   scope), and ONE visual evidence/impact panel (e.g. before/after comparison
-   bars or key architecture takeaway) so the reader gets the "why" in 30 seconds.
-2. **Inline grounding & plain-English definitions:** define every domain
-   acronym, tool, flag, and syntax rule on first use. Add compact `"What X Does"`,
-   `"Why A vs. B?"`, or `[1] Plain English:` callouts right where a reader might
-   otherwise need to leave the PDF.
-3. **Closed narrative arc** (skip beats that truly do not apply rather than
-   padding):
-   - **Overview** — problem, scope, and measured impact / executive takeaway
-   - **How It Works (Mental Model)** — pipeline/concepts/syntax grounded first
-   - **Current State ("Today")** — real workflow, bottlenecks, and numbered invariants
-   - **Problem Model** — numbered engineering constraints paired with `↓ POSSIBLE SOLUTION` cues pointing to concrete mechanisms
-   - **Proposed Design / Architecture** — crisp inline `<svg>` target flow + inline explainer cards
-   - **Safety, Failure Modes & Verification** — reading-order trail, ordered gates (`WHAT` + `WHY`), and tiered fallback ladder
-   - **Required Changes** — component-by-component changes + impact matrix
-   - **Staged Delivery Plan & Decisions** — phased chevron rollout + numbered inline Decision cards, each with a pinned **"Our rec:"** box
-   - **Appendix** — supporting data, empirical thresholds, matrices, and raw inventories kept inside the PDF without cluttering main slides
-4. **Zero leaks or loose ends:**
-   - Never write chat-dependent phrases ("as discussed above", "see previous message", "in the other doc").
-   - Never leave `TBD`, `TODO`, `Lorem ipsum`, `[insert ...]`, or unanswered open questions without an explicit recommendation.
-   - Cite concrete numbers, baselines, file paths, or ticket IDs directly inside the deck.
-5. **Technical self-containment:** single `.html` file with inline `<style>` and
-   inline `<svg viewBox="...">`; zero external `http(s)://` stylesheets,
-   scripts, `@import`s, or remote images (enforced by `verify-layout.py`).
+1. **Show your work — rationale, assumptions, and alternatives on every key claim:**
+   - Never present a design choice, architecture box, number, or recommendation as
+     a naked assertion. State **why** (the causal mechanism, constraint, or
+     trade-off that forces it).
+   - State **every material assumption** explicitly (inputs, scale bounds,
+     environment guarantees, ownership boundaries) and what changes or breaks if
+     that assumption does not hold.
+   - Where a plausible alternative exists, name **what was rejected and why** —
+     briefly and concretely, right beside the decision.
+2. **Self-contained grounding:**
+   - Define domain acronyms, internal tools, flags, metrics, and non-obvious
+     terminology in plain language on first use, right where the reader hits them.
+   - Cite concrete evidence inline: exact file paths, measured baselines,
+     complexity bounds, benchmark figures, constraints, or ticket IDs.
+   - Never leak chat context ("as discussed above", "from earlier", "see the
+     other doc") and never leave unresolved placeholders (`TBD`, `TODO`,
+     `Lorem ipsum`, `[insert ...]`).
+3. **Earned narrative structure (never a canned slide script):**
+   - Derive the slide sequence from the **logic of the subject**, not a fixed
+     beat list. An RFC/HLD might flow from Context & Stakes → Mental Model →
+     Constraints & Evidence → Proposed Design & Trade-offs → Failure Modes &
+     Verification → Rollout & Open Decisions; a comprehension map or Feynman
+     explanation will follow a completely different arc.
+   - Give every slide a **claim-bearing title** — a concrete assertion, mechanism,
+     or question answered on that slide (e.g., *"Lock contention shifts from the
+     queue to the index once concurrency passes 8"*), never a generic label like
+     *"Architecture"* or *"Overview"*.
+   - Keep main slides focused on the decision-critical arc; move bulky raw
+     inventories, full matrices, or supporting derivations to an **Appendix**
+     inside the same PDF so nothing is lost and nothing clutters the story.
+4. **Explicitly open to comments and change:**
+   - Treat every PDF as a **collaborative review surface**, not a final decree.
+   - Clearly surface open decisions, unresolved trade-offs, and fragile
+     assumptions: state your concrete recommendation, the evidence behind it, and
+     the specific condition that would flip it so the reviewer can annotate
+     directly in Acrobat and push back with zero friction.
+5. **Visual-first communication:**
+   - Do not write prose paragraphs and wrap them in boxes. Pick the visual
+     encoding that exposes the logic directly: custom inline `<svg>` diagrams for
+     flows/states/boundaries/sequences, proportional charts or deltas for
+     quantitative trade-offs, tight comparison matrices for alternatives, ordered
+     tables for invariants/gates.
+   - Vary visual structure across adjacent slides so consecutive pages never
+     collapse into repetitive card grids.
 
 ---
 
-## 2. Soft Aesthetic Craft & Installed Frontend Design Skills
+## 2. Dynamic Art Direction & Spatial Discipline
 
 Read `references/design-system.md` (this directory) before writing HTML. It
-provides the complete soft-aesthetic token palette and all slide archetypes.
+provides the 16:9 print mechanics, art-direction playbook, 2D spatial
+composition principles, inline SVG engineering rules, and anti-slop bans —
+**without locking you into a single visual theme**.
 
-### Drawing on Installed Frontend Design Skills
+### Choose a Fresh, Intentional Visual Identity Per Deck
 
-The harness install scripts (`scripts/install/claude.sh`, `scripts/install/copilot.sh`)
-install dedicated frontend design skill packs alongside this repo:
-`pbakaus/impeccable` (`impeccable`, `frontend-design`, `quieter`, `distill`,
-`polish`, `critique`, `colorize`, `clarify`, `harden`), `Leonxlnx/taste-skill`
-(`design-taste-frontend`, `high-end-visual-design`), plus built-in
-`emil-design-eng`. Apply their craft discipline (or invoke a matching skill
-directly when a layout is complex or the first pass feels stiff):
+Do **not** default to one recycled palette, accent bar, or component style from a
+past deck. Before writing CSS, commit to a coherent visual direction tailored to
+the topic, audience, and tone of the day, drawing on the installed frontend
+design skills (`pbakaus/impeccable`: `frontend-design`, `quieter`, `distill`,
+`polish`, `critique`, `colorize`, `clarify`, `harden`; `Leonxlnx/taste-skill`:
+`design-taste-frontend`, `high-end-visual-design`; and `emil-design-eng`):
 
-- **Design direction (`frontend-design`, `design-taste-frontend`, `high-end-visual-design`):**
-  Commit to a calm, editorial, soft-aesthetic visual world with intentional
-  hierarchy, equal edges, generous whitespace, and zero "AI slop" templates.
-- **Restraint & calm surfaces (`quieter`, `colorize`, `distill`):**
-  Warm archival paper ground (`#FAF9F5`), pure white (`#FFFFFF`) elevated
-  rounded panels (`1px solid #E2E0D8`, `border-radius: 12px`), high-contrast
-  warm ink (`#161614`, ≥ 7:1 contrast), one restrained 4px top hairline accent
-  (default `#EB1000`, or adapted to the project's brand), and soft pastel
-  semantic fills (blue, green, amber, rose) with crisp readable ink. Strip any
-  slide that feels loud or crowded down to its essential visual story.
+- **Own the full token set for this deck:** define your own CSS custom properties
+  for canvas ground, elevated surfaces, tonal shifts, ink hierarchy (≥ 7:1
+  contrast on primary body text), 1 deliberate primary accent, functional
+  semantic tones (positive / caution / risk / neutral), typography pairing,
+  hairline weight, and corner geometry.
+- **Vary aesthetic register across decks** — e.g., Swiss technical grid, warm
+  editorial monograph, architectural blueprint/drafting sheet, minimalist
+  industrial, archival field notes, or high-contrast studio — and ensure inline
+  `<svg>` diagrams speak the *exact same* palette and typographic voice as the
+  HTML around them.
+- **Keep Acrobat annotations legible:** reviewers highlight and comment on these
+  PDFs in Adobe Acrobat. Light or softly-tinted surfaces keep yellow highlights
+  and red/blue annotation markers effortlessly readable; if you intentionally use
+  a dark cover or dark emphasis slide, keep contrast crisp and ensure body slides
+  remain comfortable to mark up.
+- **Invoke installed design skills directly** when a layout is complex, feels
+  generic, or needs sharper visual hierarchy (`impeccable`, `emil-design-eng`,
+  `taste-skill`).
+
+### 16:9 Canvas & Anti-Dead-Space Discipline
+
+- **Always 16:9 widescreen by default** (`@page { size: 13.333in 7.5in; margin: 0; }`
+  → `1280 × 720` CSS px / `960 × 540` pt, one `<section class="slide">` per
+  page). Never emit portrait A4 or Letter unless the user explicitly requests a
+  printable portrait handout (`--allow-portrait`).
+- **Compose in 2D; eliminate wasted negative space:**
+  - Active whitespace frames hierarchy and separates distinct ideas; **dead
+    space** is an empty lower third or barren margin left behind because content
+    was stacked vertically and ran out halfway down the slide.
+  - Design each content slide to inhabit its full 16:9 frame intentionally — pair
+    dominant visuals with analytical columns, anchor full-width diagrams over
+    compact reasoning/assumption bands, or scale diagrams so labels read cleanly
+    instead of shrinking them into one corner.
+  - If a slide still leaves a large blank void during visual inspection, either
+    give the diagram the room it deserves, surface the missing rationale /
+    assumptions / failure case that makes the slide closed-loop, or combine two
+    thin slides into one well-proportioned composition.
+- **Unobtrusive orientation chrome:** include a compact footer (`<footer class="slide-foot">`
+  or `[data-slide-footer]`) styled to fit *your chosen aesthetic* with the
+  document title, section position, and `N / M` page counter.
+
+### Craft Standards & Hard Anti-Slop Bans
+
 - **Typography & optical precision (`polish`, `clarify`, `emil-design-eng`):**
-  - Clean offline-safe sans stack (`Adobe Clean`, `SF Pro Display`, `Plus Jakarta Sans`,
-    `Inter`, `-apple-system`, `sans-serif`) and monospace (`Menlo`, `Source Code Pro`,
-    `Fira Code`, `ui-monospace`) strictly for code, flags, paths, and identifiers
-    with `white-space: nowrap` and `font-variant-numeric: tabular-nums`.
-  - Circular letter/number badges MUST use `line-height: 1; display: inline-flex; align-items: center; justify-content: center;`.
-  - Optical alignment, consistent gutters, zero orphan single-word line wraps,
-    and crystal-clear labels.
-- **Zero HTML inside `<svg>`:** Never place `<code>`, `<strong>`, `<span>`,
-  `<br>`, or `<foreignObject>` inside SVG `<text>` or `<svg>`. Always compose
-  styled or multi-line SVG text with `<tspan>`.
+  offline-safe local font stacks (no CDN links), clear size/weight hierarchy,
+  `font-variant-numeric: tabular-nums` on numbers and code, `white-space: nowrap`
+  on inline identifiers, zero orphan single-word line wraps, and optically
+  centered badges (`display: inline-flex; align-items: center; justify-content: center; line-height: 1`).
+- **Pure inline `<svg>`:** explicit `viewBox`, responsive sizing, zero HTML tags
+  inside `<svg>` (use `<tspan>` for styled/multi-line text), crisp `<defs><marker>`
+  arrowheads, generous box padding so text never crowds strokes.
 - **Hard bans (fail self-review if any appear):**
   - Portrait A4/Letter output when a presentation deck is expected
-  - Dark gradient hero banners or dark-mode slides
-  - Eyebrow / kicker uppercase labels floating above slide headings
-  - One-sided accent bars (`border-left`) on rounded cards
-  - Generic 4-up KPI-card strips with giant decorative numbers
-  - Unicode emoji standing in for icons (use crisp CSS dots or inline SVG)
-  - Nested cards (never put a bordered card inside another bordered card)
-  - External network CSS/JS/font/image URLs or unresolved placeholders (`TBD`)
+  - Generic "AI slop" styling: neon/purple-cyan gradients, decorative glowing
+    cards, 4-up vanity KPI strips with giant meaningless numbers
+  - Floating uppercase kicker/eyebrow buzzwords above every slide title
+  - Thick one-sided accent stripes (`border-left: 4px solid ...`) on rounded cards
+  - Nested bordered cards (cards inside cards) — separate sub-regions with
+    spacing, subtle hairlines, or borderless tonal shifts
+  - Unicode emoji (`🚀`, `✅`, `⚠️`, `📌`) standing in for icons (use crisp CSS
+    indicators or inline SVG geometry)
+  - External `http(s)://` CSS/JS/font/image URLs or unresolved placeholders (`TBD`)
 
 ### Paired File Paths
 
-Always keep the editable `.html` right next to the rendered `.pdf` using the
-same basename (for example, `.ai/<id>/hld/hld-<slug>.html` and
+Always keep the editable `.html` next to the rendered `.pdf` using the same
+basename (for example, `.ai/<id>/hld/hld-<slug>.html` and
 `.ai/<id>/hld/hld-<slug>.pdf`, or the user-specified path). On revisions,
 overwrite the `.pdf` **in-place** so open Acrobat review sessions stay anchored
 to the exact file path.
@@ -149,15 +188,16 @@ bash <skill-dir>/scripts/render-pdf.sh "<in.html>" "<out.pdf>" --rasterize "/tmp
 
 What this enforces in order:
 
-1. **Automated DOM + SVG + Geometry + Closure Gate (`scripts/verify-layout.py`):**
+1. **Automated DOM + SVG + Geometry + Density + Closure Gate (`scripts/verify-layout.py`):**
    Runs headless Chrome `--dump-dom` with an injected verification script that
-   blocks rendering on any violation of:
+   enforces:
    - **(a) Zero HTML inside `<svg>`** (static raw-HTML scan + live DOM namespace check)
-   - **(b) Slide footer clearance** — every `.slide` body stays strictly above `.slide-foot` and inside slide bounds
-   - **(c) Zero scroll overflow** — zero horizontal or vertical overflow on slides, panels, cards, tables, and decision bubbles
+   - **(b) Slide footer clearance** — every `.slide` body stays strictly above its footer (`.slide-foot`, `[data-slide-footer]`, or direct `<footer>`) and inside slide bounds
+   - **(c) Zero scroll overflow** — zero horizontal or vertical overflow on slides, panels, cards, tables, and callouts
    - **(d) SVG `<text>` bounding boxes** — every SVG `<text>` `getBBox()` stays inside its containing `<rect>` and parent `<svg>` `viewBox`, with no overlapping sibling labels
-   - **(e) 16:9 landscape presentation geometry** — explicit landscape `@page` size and `.slide` frames present (rejects accidental A4/Letter portrait dumps unless `--allow-portrait` was explicitly requested)
+   - **(e) 16:9 landscape presentation geometry** — explicit landscape `@page` size and `.slide` frames present (blocks accidental A4/Letter portrait dumps unless `--allow-portrait` was explicitly requested)
    - **(f) Self-contained, closed document** — zero external `http(s)://` CSS/JS/img/`@import` dependencies, zero broken images, and zero unresolved `TBD`/`Lorem ipsum`/`[insert ...]` placeholders
+   - **(g) Per-slide canvas density telemetry** — measures each slide's vertical reach (`verticalReachPct`) and visual canvas occupancy (`canvasFillPct`) and flags sparse body slides with a `DENSITY NOTE` so wasted negative space is caught objectively before visual sign-off
 
 2. **Deterministic Headless Chrome PDF Render:**
    ```bash
@@ -171,13 +211,18 @@ What this enforces in order:
    ```bash
    gs -q -dNOPAUSE -dBATCH -sDEVICE=png16m -r135 -sOutputFile=<dir>/page-%d.png "<out.pdf>"
    ```
-   - Inspect **every** generated PNG (via image `view`) using the `critique` /
-     `quieter` / `distill` / `polish` / `emil-design-eng` visual checklist:
-     check visual breathing room, soft pastel harmony, orphan word wraps,
-     cramped boxes, alignment, footer clearance, and standalone readability.
-   - If any slide feels dense, harsh, or slightly misaligned, refine `<in.html>`,
-     re-run `render-pdf.sh --rasterize`, and re-inspect until every slide looks
-     publication-grade.
+   - Inspect **every** generated PNG (via image `view`) with a real designer's
+     eye (`critique` / `distill` / `polish` / `emil-design-eng`):
+     - **Aesthetic & non-slop:** Does this deck look intentionally art-directed
+       for its topic, with crisp hierarchy and zero template monotony?
+     - **Canvas balance & negative space:** Does each content slide fill its
+       16:9 frame purposefully with clean margins and no awkward empty void?
+     - **Optical & diagram craft:** Are SVG labels legible, arrows cleanly
+       routed, badges optically centered, and line breaks free of orphans?
+     - **Closed-loop clarity:** Could an informed engineer read only this slide
+       and verify the reasoning, assumptions, and open decisions?
+   - Refine `<in.html>`, re-run `render-pdf.sh --rasterize`, and re-inspect
+     until every slide passes both the automated gate and visual critique.
    - **Delete the temporary PNG directory** (`rm -rf "/tmp/pdf-inspect-$$"`)
      before replying to the user.
 
@@ -200,7 +245,8 @@ Acrobat-annotated PDF):
 
 2. **Respond in chat first (concise, step-by-step, mapped to exact phrases):**
    - Quote each comment's page and exact highlighted phrase.
-   - Answer every technical question directly and honestly.
+   - Answer every technical question directly and honestly; if a comment
+     invalidates an assumption, trace its downstream impact across the deck.
    - Propose concrete simplifications wherever a comment exposes unnecessary
      complexity or a cleaner alternative.
    - List the exact edits you plan to make and ask the user to confirm (or,
@@ -219,10 +265,10 @@ Acrobat-annotated PDF):
 ## 5. Companion Skills (Advice, Not Forced Gates)
 
 - **Frontend design craft (installed via `scripts/install/`):** `impeccable`
-  (`critique`, `quieter`, `distill`, `polish`, `clarify`, `colorize`, `harden`,
-  `frontend-design`), `taste-skill` (`design-taste-frontend`,
+  (`frontend-design`, `critique`, `quieter`, `distill`, `polish`, `clarify`,
+  `colorize`, `harden`), `taste-skill` (`design-taste-frontend`,
   `high-end-visual-design`), and `emil-design-eng` pair directly with this skill
-  when establishing a soft visual hierarchy or critiquing rasterized slides.
+  when selecting a deck's art direction or critiquing rasterized slides.
 - **Engineering skills:** when invoked alongside `brainstorming`,
   `high-level-design`, `writing-plans`, `teacher`, or `codebase-comprehension`,
   preserve each skill's own invariants (for example, keep `teacher`'s Iron Law —

@@ -28,7 +28,7 @@ Bring the "theirs" pile in one message, most important first. Update the spec wi
 
 ## User Review Gate
 
-After the spec review loop passes, offer/use `visual-pdf-artifacts` (self-contained 16:9 soft-aesthetic presentation deck) to pair the committed Markdown spec with an annotation-ready `<spec-basename>.html` + `<spec-basename>.pdf` for human review, then ask the user to review:
+After the spec review loop passes, offer/use `visual-pdf-artifacts` (self-contained, closed-loop 16:9 presentation deck) to pair the committed Markdown spec with an annotation-ready `<spec-basename>.html` + `<spec-basename>.pdf` for human review, then ask the user to review:
 
 > "Spec written and committed to `<path>` (paired visual PDF at `<pdf-path>`). Please review it — you can reply here or add comments directly in Acrobat — and let me know if you want to make any changes before we start writing out the implementation plan."
 

@@ -85,7 +85,7 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `using-git-worktrees` | `/using-git-worktrees` | Parallel branches without stash churn |
 | `using-superpowers` | `/using-superpowers` | Leverage MCP tools effectively |
 | `verification-before-completion` | `/verification-before-completion` | Verify before marking done |
-| `visual-pdf-artifacts` | `/visual-pdf-artifacts` | Human-facing specs, architecture reviews, plans, work summaries, comprehension maps, and Feynman explanations as self-contained, closed 16:9 soft-aesthetic presentation PDFs paired with editable HTML + vector SVG (drawing on `impeccable`, `taste-skill`, `emil-design-eng`), verified by Chrome DOM/SVG/geometry/closure gate, Ghostscript visual inspection, and CTM-aware Acrobat comment iteration loop |
+| `visual-pdf-artifacts` | `/visual-pdf-artifacts` | Human-facing specs, architecture reviews, plans, work summaries, comprehension maps, and Feynman explanations as self-contained, closed-loop 16:9 presentation PDFs paired with editable HTML + vector SVG — dynamic per-deck art direction (`impeccable`, `taste-skill`, `emil-design-eng`), intentional 2D canvas density, explicit rationale/assumptions/open decisions, verified by Chrome DOM/SVG/geometry/density/closure gate, Ghostscript visual inspection, and CTM-aware Acrobat comment iteration loop |
 | `writing-plans` | `/writing-plans` | Plan documents that agents can execute |
 | `writing-skills` | `/writing-skills` | Author new skills |
 

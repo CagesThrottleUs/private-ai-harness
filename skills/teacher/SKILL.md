@@ -148,7 +148,7 @@ concepts as interleaved retrieval practice instead of only ever covering new gro
 ## Artifacts
 
 - `.ai/teacher/<date>-<topic>/dossier.md` — Phase 1+2 evidence (actual vs. ideal, cited)
-- `.ai/teacher/<date>-<topic>/dossier.html` + `dossier.pdf` — optional visually crafted **16:9 soft-aesthetic presentation deck** study guide or Feynman explanation built via `visual-pdf-artifacts` (self-contained inline SVG diagrams, annotated examples, comparison tables, plain-English callouts, and Acrobat comment support). When running a Socratic track, the PDF MUST still obey the Iron Law (evidence + questions only, never the fix).
+- `.ai/teacher/<date>-<topic>/dossier.html` + `dossier.pdf` — optional visually crafted **16:9 presentation deck** study guide or Feynman explanation built via `visual-pdf-artifacts` (self-contained inline SVG diagrams, annotated examples, comparison tables, plain-English callouts, and Acrobat comment support). When running a Socratic track, the PDF MUST still obey the Iron Law (evidence + questions only, never the fix).
 - `.ai/teacher/<date>-<topic>/session.md` — Socratic question/answer log + assignments
 - `.ai/teacher/<date>-<topic>/grading.md` — feed up/back/forward + transfer verdict
 - `.ai/teacher/log.md` — append-only, cross-session, spaced-repetition ledger

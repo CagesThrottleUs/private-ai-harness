@@ -1,73 +1,21 @@
-# Visual PDF Design System & 16:9 Presentation Reference
+# Visual PDF Craft, Layout Mechanics & SVG Reference
 
-Authoritative CSS tokens, 16:9 slide shell, visual slide archetypes, and inline
-SVG authoring patterns for `visual-pdf-artifacts`. Read this before writing any
-HTML artifact so spacing, soft archival palette, typography, standalone
-clarity, and print pagination are right on the first pass.
+Engineering mechanics and design-direction playbook for `visual-pdf-artifacts`.
+This file defines the **fixed print physics** (16:9 pagination, offline
+self-containment, SVG geometry, anti-slop bans) while deliberately leaving **art
+direction, palette, typography voice, and slide composition** to the agent of
+the day.
 
----
-
-## 1. Design Tokens (Soft Editorial Presentation Palette)
-
-Calm archival paper, pure white rounded surfaces, crisp warm ink, one thin top
-hairline accent, and soft semantic pastel tints. Keep all styles inline inside
-`<style>` — never reference external stylesheets or CDN fonts.
-
-```css
-:root {
-  /* Surfaces */
-  --bg-paper: #FAF9F5;       /* Warm archival paper ground */
-  --bg-surface: #FFFFFF;     /* Pure white elevated panels */
-  --bg-soft: #F6F5F0;        /* Subtle inner callout / footnote band */
-  --bg-code: #F1EFE8;        /* Inline code pills and table headers */
-  --border-subtle: #E2E0D8;  /* Single 1px full border on elevated panels */
-  --border-strong: #CECBC0;  /* Hairline dividers and axis rules */
-
-  /* Typography ink (>= 7:1 contrast on paper/white) */
-  --ink-primary: #161614;
-  --ink-secondary: #4B4A45;
-  --ink-muted: #6E6C64;
-
-  /* Restrained brand accent (adapt to project brand when appropriate) */
-  --accent-brand: #EB1000;   /* 4px top hairline + single title highlight word */
-
-  /* Soft semantic pastel tints (gentle fill, tinted border, crisp readable ink) */
-  --blue-bg: #EFF6FF;   --blue-border: #93C5FD;   --blue-ink: #1D4ED8;
-  --green-bg: #ECFDF5;  --green-border: #86EFAC;  --green-ink: #15803D;
-  --amber-bg: #FFFBEB;  --amber-border: #FCD34D;  --amber-ink: #B45309;
-  --red-bg: #FEF2F2;    --red-border: #FCA5A5;    --red-ink: #B91C1C;
-
-  /* Offline-safe editorial type stacks */
-  --font-sans: "Adobe Clean", "SF Pro Display", "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "Menlo", "Source Code Pro", "Fira Code", ui-monospace, SFMono-Regular, monospace;
-}
-
-* { box-sizing: border-box; }
-html, body {
-  margin: 0;
-  padding: 0;
-  background: var(--bg-paper);
-  color: var(--ink-primary);
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
-}
-```
-
-> **Offline self-containment:** Prefer locally installed editorial sans/mono
-> fonts (or embed a local font via `@font-face` data URI if required). Never
-> use `<link href="https://fonts.googleapis.com/...">` or `@import url(http...)`
-> — `verify-layout.py` rejects external network dependencies so the artifact
-> renders identically offline.
+Never clone one previous deck's color hexes, top accent stripe, or slide script.
+Every deck should earn its own cohesive visual identity and layout structure.
 
 ---
 
-## 2. 16:9 Widescreen Slide Shell (`@page` + Persistent Breadcrumb Footer)
+## 1. Fixed Print Physics (16:9 Pagination Shell)
 
-Use for **every** human-facing artifact (specs, RFCs, architecture reviews,
-HLDs, implementation plans, work summaries, comprehension maps, and teacher
-explanations). Never default to portrait A4 or Letter.
+Headless Chrome renders 16:9 slides deterministically at `96 CSS px / in`
+(`13.333in × 7.5in` = `1280 × 720` CSS px = `960 × 540` pt). Keep all styles
+inline inside `<style>` — zero external `http(s)://` links or `@import`s.
 
 ```css
 @page {
@@ -75,308 +23,217 @@ explanations). Never default to portrait A4 or Letter.
   margin: 0;
 }
 
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
 .slide {
   width: 13.333in;
   height: 7.5in;
   position: relative;
-  background: var(--bg-paper);
-  padding: 36px 48px 58px;     /* bottom reserves safe clearance above .slide-foot */
   display: flex;
   flex-direction: column;
-  gap: 14px;
   overflow: hidden;
   page-break-after: always;
   break-after: page;
 }
 .slide:last-child { page-break-after: auto; break-after: auto; }
-
-/* Full-bleed top hairline brand accent */
-.slide::before {
-  content: "";
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 4px;
-  background: var(--accent-brand);
-}
-
-.slide-head h1, .slide-head h2 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.015em;
-  color: var(--ink-primary);
-}
-.slide-head .subtitle {
-  margin: 5px 0 0;
-  font-size: 14px;
-  line-height: 1.4;
-  color: var(--ink-secondary);
-}
-
-/* Bottom breadcrumb navigation + slide count (every slide) */
-.slide-foot {
-  position: absolute;
-  left: 48px;
-  right: 48px;
-  bottom: 14px;
-  height: 26px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 10.5px;
-  color: var(--ink-muted);
-}
-.slide-foot .crumbs {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-.slide-foot .crumbs .active {
-  color: var(--ink-primary);
-  font-weight: 700;
-}
-.slide-foot .page-num {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-secondary);
-}
 ```
+
+**Structural invariants `verify-layout.py` checks:**
+- Each slide is a `<section class="slide">` with explicit landscape `@page` size.
+- Reserve clear space above the footer (`<footer class="slide-foot">` or
+  `data-slide-footer`) so body content never collides with it.
+- Give the primary body area `flex: 1; min-height: 0;` so CSS Grid / Flex
+  compositions can distribute across the full available slide height rather than
+  collapsing into the top half of the page.
 
 ---
 
-## 3. Proven Visual Slide Archetypes (Closed-Deck Storytelling)
+## 2. Dynamic Art Direction Playbook
 
-Mix archetypes across slides so no two consecutive slides share the same
-wall-of-text shape. Every archetype keeps supporting facts, definitions, and
-recommendations **inside** the slide:
+Before writing HTML, commit to **one intentional visual identity** tailored to
+the subject matter and tone. Define your own CSS custom properties in `:root`
+covering:
 
-1. **Cover + Executive Impact (Slide 1):**
-   - Two-column asymmetric split (`1.1fr 0.95fr`, vertically centered with generous air).
-   - Left: large display headline (`40–44px`, highlighting 1–3 key words in `var(--accent-brand)`), 2–3 line executive lede, hairline divider, and compact 2×2 metadata grid (`TICKET / ID`, `GOAL`, `OWNER`, `SCOPE`).
-   - Right: ONE white `.panel` showcasing measured impact or core executive evidence (e.g. horizontal before/after comparison bars with soft-green delta callouts and a 1-sentence takeaway at the bottom).
-2. **Mental Model / How It Works:**
-   - Top: horizontal 4-step rounded pipeline strip (`1 → 2 → 3 → 4`) using soft neutral → blue → green boxes connected by crisp vector arrows.
-   - Bottom: 2-column visual breakdown (e.g. color-coded syntax/anatomy callout + plain-English cards on left; key milestones/boundaries on right), plus a subtle bottom `[1] Plain English:` glossary strip (kept cleanly above `.slide-foot`).
-3. **Current State ("Today"):**
-   - Top: horizontal workflow strip ending in a soft-rose failure/decay node.
-   - Bottom: 2-column split — left explains existing systems with soft pill tags (`Automated`, `Manual`, `Gap`); right lists numbered invariants (`1`–`5` circular badges) with concrete numbers.
-4. **Problem Model (2×2 Grid):**
-   - Four equal `.problem-card` panels (`grid-template-columns: 1fr 1fr; gap: 16px`), each pairing a soft-rose numbered circular badge, concise constraint statement, `↓ POSSIBLE SOLUTION` cue, and a soft-blue `.solution-box`.
-5. **Target Architecture / Proposed Flow:**
-   - Primary focal visual: one large inline `<svg viewBox="0 0 1160 360">` grouping phases into soft-bordered containers with color-coded stage nodes, crisp `<marker>` arrows, and explicit error/fallback branches.
-   - Bottom row: 3 compact explainer cards (`Why X vs. Y?`, `What Tool Z Does`, `Where Cutoff Lands`) so every architectural term is self-contained inside the PDF.
-6. **Safety Guarantees & Verification:**
-   - Top reading-order pill trail (`A Gate Check` → `B Tiered Fallback` → `C End-to-End Verification`).
-   - Left (`1.45fr`): ordered table (`01`–`06`) with `ORD | STEP | WHAT IT CHECKS | WHY IT IS REQUIRED`.
-   - Right (`0.95fr`): stacked soft-tinted Tier 1 (green) → Tier 2 (amber) → Tier 3 (neutral) fallback ladder + compact post-build verification block.
-7. **Component Changes Matrix:**
-   - Top soft-blue 1-line architecture takeaway banner.
-   - Clean horizontal component rows (`COMPONENT + repo path | REQUIRED CHANGES | WHY NEEDED & IMPACT`), one row per affected module/service.
-8. **Staged Delivery Plan + Inline Decision Bubbles:**
-   - Top: 3 interlocking chevron phase arrows (`STAGE 1` green → `STAGE 2` blue → `STAGE 3` amber).
-   - Middle: 3 stage columns listing independently revertible deliverables with colored status dots and top-right status pills (`0 Shipping Risk`, `After 2 Clean Runs`).
-   - Bottom: horizontal row of numbered `.decision-card` bubbles (soft rose for blocking earlier gates, soft amber for later gates), each with a pinned white `"Our rec:"` strip.
-9. **Appendix (Supporting Evidence):**
-   - Keeps the deck 100% closed without crowding the narrative slides: proportional stacked horizontal bar chart (e.g. overlap/coverage breakdown), compact matrix table, and empirical/statistical threshold basis.
+- **Surface hierarchy (3–4 stops):** canvas ground (`--bg-canvas`), elevated
+  panel/table surface (`--bg-surface`), subtle tonal band (`--bg-subtle`), and
+  code/tag wash (`--bg-code`).
+- **Ink hierarchy (3 stops):** primary text (`--ink-primary`, ≥ 7:1 contrast on
+  canvas & surface), secondary text (`--ink-secondary`), muted metadata/axes
+  (`--ink-muted`).
+- **Restrained color system:** 1 primary accent (`--accent`) used sparingly for
+  focal emphasis and active hierarchy, plus muted semantic pairs (positive /
+  caution / risk / info — subtle tint + crisp dark ink + hairline stroke) that
+  harmonize with the deck's temperature.
+- **Shape & rule language:** choose consistent corner radii (sharp `0–4px` for
+  Swiss/blueprint, medium `8–12px` for editorial/studio), hairline weights, and
+  spacing rhythm — and apply the same vocabulary inside every `<svg>`.
 
----
+### Illustrative Aesthetic Registers (Choose, Blend, or Invent Fresh)
 
-## 4. Core Components (Soft Anti-Workslop Primitives)
+Use these as starting mental models — not fixed skins — and draw on installed
+skills (`impeccable`, `taste-skill`, `emil-design-eng`) to refine the craft:
 
-### Elevated Panel (Single Full Border, Never Nested Cards)
+| Register | Best fit | Visual language |
+|---|---|---|
+| **Swiss Technical Grid** | Architecture specs, systems RFCs, benchmarks | Crisp cool-white or pale-stone ground, tight modular columns, hairline dividers, bold neo-grotesk headings, sharp radii (`2–4px`), one high-signal accent |
+| **Warm Editorial Monograph** | Strategy docs, postmortems, Feynman explainers | Warm ivory/sand ground, editorial serif headings paired with clean humanist sans body, generous typographic contrast, muted earth/terracotta/ink accents |
+| **Drafting / Blueprint Sheet** | Low-level internals, pipelines, hardware/build flows | Pale slate or architectural-paper ground, precision monospace callouts and coordinates, thin structural rules, cobalt/teal technical diagram linework |
+| **Minimalist Industrial (Rams)** | Plans, operational readiness, engineering reviews | Matte light-grey canvas, pure white functional surfaces, charcoal typography, single functional amber/orange or slate-blue signal color, zero ornament |
+| **Botanical / Archival Ink** | Design rationales, learning dossiers, research spikes | Soft linen/sage-tinted ground, deep forest/charcoal ink, understated muted semantic washes, quiet editorial tables |
+| **High-Contrast Studio** | Executive showcases or bold concept decks | Rich dark cover/divider slides paired with crisp high-contrast content slides (keep body slides comfortably readable under Acrobat yellow/red annotations) |
 
-```css
-.panel {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 16px 18px;
-}
-```
+### Offline-Safe Local Font Stacks
 
-Do **not** place `.panel` inside `.panel` (no nested cards). Separate sub-regions inside a panel with whitespace, a subtle `1px solid var(--border-subtle)` horizontal hairline, or a soft borderless tint (`var(--bg-soft)`).
+Never load Google Fonts or remote web fonts (`verify-layout.py` blocks external
+URLs). Pick a voice from locally installed stacks (or embed a local font as a
+base64 `@font-face` data URI if required):
 
-### Inline Code Pills, Status Pills & Tabular Numbers
+- **Neo-Grotesk / Technical:** `"SF Pro Display", "Helvetica Neue", "Inter", -apple-system, BlinkMacSystemFont, sans-serif`
+- **Humanist / Editorial Sans:** `"Plus Jakarta Sans", "Avenir Next", "Segoe UI", system-ui, sans-serif`
+- **Editorial Display Serif (pair with clean sans body):** `"Iowan Old Style", "New York", "Georgia", "Charter", serif`
+- **Technical Monospace (identifiers, flags, paths, metrics):** `"JetBrains Mono", "SF Mono", "Fira Code", "Menlo", ui-monospace, monospace`
 
-```css
-code {
-  font-family: var(--font-mono);
-  font-size: 0.88em;
-  background: var(--bg-code);
-  padding: 1px 5px;
-  border-radius: 4px;
-  white-space: nowrap;
-  color: var(--ink-primary);
-}
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.pill.green { background: var(--green-bg); color: var(--green-ink); border: 1px solid var(--green-border); }
-.pill.blue  { background: var(--blue-bg);  color: var(--blue-ink);  border: 1px solid var(--blue-border); }
-.pill.amber { background: var(--amber-bg); color: var(--amber-ink); border: 1px solid var(--amber-border); }
-.pill.red   { background: var(--red-bg);   color: var(--red-ink);   border: 1px solid var(--red-border); }
-```
-
-### Circular Number / Letter Badges
-
-Always center vertically and horizontally with `line-height: 1` and `inline-flex` so numerals never sit high or clipped in print:
-
-```css
-.badge-num {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  font-size: 11px;
-  font-weight: 700;
-  flex-shrink: 0;
-  background: var(--bg-code);
-  color: var(--ink-primary);
-}
-.badge-num.red   { background: var(--red-bg);   color: var(--red-ink);   border: 1px solid var(--red-border); }
-.badge-num.green { background: var(--green-ink); color: #FFFFFF; }
-.badge-num.amber { background: var(--amber-ink); color: #FFFFFF; }
-.badge-num.blue  { background: var(--blue-ink);  color: #FFFFFF; }
-.badge-num.dark  { background: var(--ink-primary); color: #FFFFFF; }
-```
-
-### Problem Card with `↓ Possible Solution` Link
-
-```css
-.problem-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.solution-cue {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--blue-ink);
-  text-transform: uppercase;
-}
-.solution-box {
-  background: var(--blue-bg);
-  border: 1px solid var(--blue-border);
-  border-radius: 8px;
-  padding: 9px 12px;
-  font-size: 12px;
-  line-height: 1.42;
-  color: var(--ink-primary);
-}
-```
-
-### Inline Decision Bubble with "Our rec:"
-
-Use soft rose tint for earlier/blocking gates and soft amber tint for later-stage gates; pin the white recommendation strip to the bottom via `margin-top: auto`:
-
-```css
-.decision-card {
-  border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border: 1px solid var(--red-border);
-  background: var(--red-bg);
-}
-.decision-card.later {
-  border-color: var(--amber-border);
-  background: var(--amber-bg);
-}
-.decision-rec {
-  margin-top: auto;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  padding: 8px 10px;
-  font-size: 11px;
-  line-height: 1.4;
-}
-.decision-rec strong { color: var(--blue-ink); }
-```
-
-### Clean Editorial Tables
-
-```css
-table.editorial {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11.5px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  overflow: hidden;
-}
-table.editorial th {
-  text-align: left;
-  background: var(--bg-code);
-  padding: 8px 10px;
-  font-weight: 700;
-  color: var(--ink-primary);
-  border-bottom: 1px solid var(--border-strong);
-}
-table.editorial td {
-  padding: 8px 10px;
-  vertical-align: top;
-  line-height: 1.42;
-  border-bottom: 1px solid var(--border-subtle);
-}
-table.editorial tr:last-child td { border-bottom: none; }
-```
+Always apply `font-variant-numeric: tabular-nums;` on numeric columns, metrics,
+and slide counters, and `white-space: nowrap;` on short inline `<code>` tokens.
 
 ---
 
-## 5. Inline Vector SVG Authoring Rules
+## 3. 2D Spatial Composition & Density Discipline
 
-1. **Always set explicit `viewBox="0 0 W H"`** and responsive `width="100%"` (or exact pixel width) with `style="display:block;"`.
-2. **Never place HTML tags inside `<svg>`** (`<code>`, `<strong>`, `<span>`, `<br>`, `<foreignObject>` are forbidden). Use `<tspan>` with `font-family`, `font-weight`, `fill`, `x`, and `dy`:
+A 16:9 slide (`1280 × 720` px) is a **two-dimensional composition**, not a
+narrow document pasted onto a wide canvas. The most common failure mode is
+stacking 2–3 short blocks vertically and leaving 35–50% of the bottom canvas
+blank.
+
+### Active Whitespace vs. Dead Space
+
+- **Active whitespace** separates logical groups, frames focal diagrams, and
+  gives headlines and labels room to breathe.
+- **Dead space** is unallocated emptiness — usually an empty bottom band or
+  abandoned right column caused by under-scaled diagrams or thin slide content.
+- Use `verify-layout.py`'s per-slide telemetry (`verticalReachPct` and
+  `canvasFillPct`) plus Ghostscript PNG inspection to catch dead space:
+  - If a diagram looks small above a big blank area, **scale the SVG up** and
+    give its nodes larger, more readable typography and annotations.
+  - If a slide only states *what* and leaves empty room, **close the epistemic
+    loop** on the same slide: add the *why*, the *assumptions*, the *rejected
+    alternative*, or the *failure mode* right beside the visual.
+  - If two consecutive slides are both half-empty, **merge them** into one
+    stronger two-column or split-band composition.
+
+### Flexible Composition Patterns (Mix & Adapt — Never Repeat Mechanically)
+
+Choose the layout that matches the **logical relationship** on each slide, and
+vary rhythm across adjacent slides:
+
+1. **Opening Thesis + Evidence Split:** Left column establishes the core thesis,
+   stakes, and context metadata; right column anchors immediately with the single
+   strongest visual proof (before/after impact visual, system scope diagram, or
+   key metric comparison) so the reader grasps the entire premise in seconds.
+2. **Hero Diagram + Analytical Band:** A full-width custom inline `<svg>`
+   occupying the upper ~60–65% of the body, paired below with a structured
+   2–3 column band explaining *how it works*, *key assumptions*, and *where it
+   fails*.
+3. **Asymmetric Visual + Reasoning Split (`~1.3fr / 0.9fr`):** Dominant diagram,
+   timeline, or data chart on one side; tightly structured rationale, numbered
+   invariants, or edge-case commentary on the other — filling the full vertical
+   frame cleanly.
+4. **Side-by-Side Contrast / Trade-off Matrix:** Direct structural comparison
+   (Today vs. Proposed, Option A vs. Option B vs. Option C) showing mechanisms,
+   costs, assumptions, and why alternatives were rejected.
+5. **Ordered Rigor + Layered Safeguards:** Compact numbered gate/verification
+   table paired with a visual fallback hierarchy, failure-mode map, or
+   observability checklist.
+6. **Decision & Review Surface:** Surfaces every open call, phased commitment,
+   or fragile assumption in one structured view — stating the author's concrete
+   recommendation, the reasoning behind it, and the exact flip-condition so the
+   reviewer knows precisely what to challenge in Acrobat.
+7. **Appendix (Evidence Vault):** Keeps raw inventories, full benchmark tables,
+   or mathematical derivations inside the closed PDF without bloating narrative
+   slides.
+
+---
+
+## 4. Closed-Loop Clarity & Reviewability Patterns
+
+To guarantee every slide is logically sound and open to challenge:
+
+- **Inline definitions:** whenever a domain term, flag, or internal component
+  appears for the first time, ground it in one crisp phrase or compact glossary
+  strip on that same slide.
+- **Explicit assumptions:** call out assumptions visually (e.g., an *Assumptions
+  & Boundaries* band or tag) rather than hiding them in prose, and state what
+  breaks if an assumption fails.
+- **Decision transparency:** every open question or architectural choice carries
+  three elements: *(1) options considered, (2) recommended call + rationale, (3)
+  what evidence or preference would change the call*.
+- **Optical badge & pill craft:** circular number/letter badges MUST use
+  `display: inline-flex; align-items: center; justify-content: center; line-height: 1;`
+  so numerals never sit high or clip in Chrome's PDF renderer.
+
+---
+
+## 5. Inline Vector SVG Engineering Rules
+
+Custom inline `<svg>` diagrams are the core strength of visual technical decks.
+Follow these strict mechanics so every diagram passes `verify-layout.py` and
+prints razor-sharp:
+
+1. **Explicit `viewBox="0 0 W H"`** with `width="100%"` (or exact container fit)
+   and `style="display:block;"`. Match the `viewBox` aspect ratio to the slot it
+   occupies so SVG scaling never wastes vertical space or shrinks text unreadably.
+2. **Zero HTML inside `<svg>`** — `<code>`, `<strong>`, `<span>`, `<br>`, and
+   `<foreignObject>` are forbidden (blocked by `verify-layout.py`). Compose
+   styled and multi-line labels strictly with `<tspan>`:
    ```xml
-   <text x="24" y="42" font-family="Adobe Clean, SF Pro Display, Inter, sans-serif" font-size="12" fill="#161614">
-     <tspan x="24" dy="0" font-weight="700">De-obfuscate (</tspan>
-     <tspan font-family="Menlo, Source Code Pro, monospace" font-size="11">mapping.txt</tspan>
+   <text x="24" y="38" font-family="SF Pro Display, Helvetica Neue, sans-serif" font-size="13" fill="currentColor">
+     <tspan x="24" dy="0" font-weight="700">Stage Label (</tspan>
+     <tspan font-family="SF Mono, Menlo, monospace" font-size="11.5">worker.ts</tspan>
      <tspan font-weight="700">)</tspan>
-     <tspan x="24" dy="17" fill="#4B4A45">Translate minified names back to</tspan>
-     <tspan x="24" dy="15" fill="#4B4A45">portable source signatures.</tspan>
+     <tspan x="24" dy="18" opacity="0.78">Concise mechanism explanation</tspan>
+     <tspan x="24" dy="16" opacity="0.78">wrapped cleanly inside the box.</tspan>
    </text>
    ```
-3. **Generous inner padding inside `<rect>` boxes:** Give every SVG box at least `12px` left/right and `10px` top/bottom padding beyond the widest `<tspan>` line. Budget ~`6.8px` per character at `font-size="11.5"` sans (`~7.2px` for bold or monospace) before verifying with `verify-layout.py`.
-4. **Crisp arrowheads via `<defs><marker>`** — never draw arrows with Unicode characters (`→`, `↓`) when connecting boxes in a diagram; use vector `<line>`/`<path>` with `<marker>`.
-5. **Group box + label in a `<g>`** when possible so the layout gate associates each `<text>` cleanly with its enclosing `<rect>`.
-6. **Semantic SVG box palette:**
-   - Neutral node: `fill="#FAF9F5" stroke="#CECBC0"`
-   - Processing / automated node: `fill="#EFF6FF" stroke="#93C5FD"`
-   - Verified / healthy / outcome node: `fill="#ECFDF5" stroke="#86EFAC"`
-   - Caution / manual / waiting node: `fill="#FFFBEB" stroke="#FCD34D"`
-   - Failure / risk node: `fill="#FEF2F2" stroke="#FCA5A5"`
+3. **Generous inner box padding:** leave comfortable breathing room around every
+   `<tspan>` inside its enclosing `<rect>` (budget ~`0.58 × font-size` per
+   proportional char, ~`0.64 × font-size` per bold/mono char, plus ≥ 12px
+   horizontal and ≥ 10px vertical padding) before running `verify-layout.py`.
+4. **Vector arrows via `<defs><marker>`:** draw all flow connections with vector
+   `<line>` / `<path>` + `<marker>` arrowheads — never Unicode arrows (`→`, `↓`)
+   masquerading as connectors. Route paths cleanly around boxes so lines never
+   cut through text.
+5. **Group `<rect>` + `<text>` in a `<g>`** so `verify-layout.py` reliably pairs
+   each text label with its containing shape and verifies zero overflow or
+   sibling overlap.
+6. **Palette harmony:** pull SVG fills, strokes, and text colors directly from
+   the deck's chosen CSS variables (`var(--...)`) or matching hex values — never
+   paste mismatched colors from an unrelated deck.
 
 ---
 
-## 6. Hard Bans Checklist (Reject Before Rendering)
+## 6. Hard Anti-Slop & Quality Bans (Reject Before Rendering)
 
-- Portrait A4 or Letter page layout (always 16:9 presentation deck unless user explicitly requested a portrait handout)
-- External `http(s)://` `<link>`, `<script>`, `@import`, or remote `<img>` dependencies
-- Unresolved placeholders (`TBD`, `TODO`, `Lorem ipsum`, `[insert ...]`) or chat-dependent references ("as discussed above", "see chat")
-- Dark gradient hero banners or full-bleed dark slides
-- Eyebrow / kicker uppercase labels floating above `<h1>` / `<h2>` titles
-- One-sided accent bars (`border-left: 4px solid ...`) on rounded cards
-- Generic 4-up KPI-card strips with giant decorative numbers
-- Unicode emoji (`🚀`, `✅`, `⚠️`, `🔥`, `📌`) standing in for vector icons or status dots (use small crisp CSS circles or inline `<svg>` shapes instead)
+- Portrait A4 or Letter page layout (always 16:9 presentation deck unless
+  `--allow-portrait` was explicitly requested)
+- External `http(s)://` `<link>`, `<script>`, `@import`, or remote `<img>`
+- Unresolved placeholders (`TBD`, `TODO`, `Lorem ipsum`, `[insert ...]`) or
+  chat-dependent references ("as discussed above", "see previous message")
+- Generic AI slop: purple/cyan neon gradients, glowing card shadows, 4-up vanity
+  KPI strips with giant decorative numbers
+- Floating uppercase eyebrow/kicker labels stacked above every slide heading
+- Thick one-sided accent bars (`border-left: 4px solid ...`) on rounded cards
+- Nested bordered cards (cards inside cards) — use spacing, subtle hairlines, or
+  borderless tonal washes for sub-regions
+- Unicode emoji (`🚀`, `✅`, `⚠️`, `🔥`, `📌`) standing in for vector icons or
+  status indicators (use crisp CSS dots or inline `<svg>` shapes)
+- Half-empty body slides with unallocated dead bottom space or shrunken,
+  unreadable diagrams
 - Nested cards (`.panel` inside `.panel`)
 - Pandoc / `wkhtmltopdf` / raw Markdown-to-PDF dumps
