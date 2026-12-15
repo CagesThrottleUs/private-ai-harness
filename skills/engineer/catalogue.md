@@ -63,7 +63,7 @@ What to build and why.
 | `karpathy` | Keeping AI-written changes small and checkable | Anti-LLM-pitfall rules: no speculation, surgical diffs, verifiable success |
 | `research-hygiene` | Searching to estimate a value (rates, prices, percentiles) or settle a factual question; always on in every host | Neutral queries with no smuggled guess, a distribution-first sample, and a verbatim search log |
 | `emil-design-eng` | UI polish, component, and animation decisions | Design-engineering judgment on the details that make a UI feel right |
-| `visual-pdf-artifacts` | Producing human-facing specs, architecture reviews, plans, work summaries, comprehension maps, or Feynman/teacher explanations — or iterating on Acrobat PDF comments | Paired editable HTML + vector-SVG PDF (16:9 deck or Editorial Letter/A4), verified by headless Chrome DOM/SVG overflow gates and Ghostscript PNG inspection, plus a CTM-aware Acrobat comment-reading loop |
+| `visual-pdf-artifacts` | Producing human-facing specs, architecture reviews, plans, work summaries, comprehension maps, or Feynman/teacher explanations — or iterating on Acrobat PDF comments | Self-contained, closed 16:9 soft-aesthetic presentation PDF paired with editable HTML + inline vector SVG (drawing on `impeccable`, `taste-skill`, `emil-design-eng`), verified by headless Chrome DOM/SVG/geometry/closure gates and Ghostscript PNG inspection, plus a CTM-aware Acrobat comment-reading loop |
 | `android-advisor` | Android, Kotlin, Compose, or KMP work | Which installed Android skill wins for each sub-task, and in what order |
 | `domain-overlay` | Several installed skills overlap in one technology domain | The pattern for writing a `<domain>-advisor` like `android-advisor` |
 

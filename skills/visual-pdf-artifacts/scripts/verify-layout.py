@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Automated DOM + SVG Bounding-Box Gate for visual-pdf-artifacts.
+"""Automated DOM + SVG Bounding-Box, Presentation Geometry & Closure Gate for visual-pdf-artifacts.
 
 Runs Headless Chrome `--dump-dom` with an injected verification script to enforce:
   (a) Zero HTML elements inside <svg> (both static raw-HTML check and live DOM check)
   (b) Every .slide body stays cleanly above .slide-foot (and within slide bounds)
   (c) Zero horizontal or vertical scroll overflow on slides, pages, panels, tables, and bubbles
   (d) Every SVG <text> getBBox() stays within its containing <rect> and parent <svg> viewBox
+  (e) Landscape presentation geometry: explicit landscape @page size (e.g. 13.333in 7.5in)
+      and .slide frames present (blocks accidental A4/Letter portrait dumps unless --allow-portrait)
+  (f) Self-contained, closed document: zero external http(s) CSS/JS/img/@import dependencies,
+      zero broken images, and zero unfinished placeholder markers (TBD, Lorem ipsum, [insert ...])
 
 Usage:
-    python3 verify-layout.py <input.html> [--json]
+    python3 verify-layout.py <input.html> [--json] [--allow-portrait]
     python3 verify-layout.py --selftest
 """
 
@@ -42,6 +46,33 @@ HTML_IN_SVG_RE = re.compile(
 )
 SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.IGNORECASE | re.DOTALL)
 
+# External network asset patterns that violate technical self-containment.
+EXTERNAL_ASSET_PATTERNS = [
+    (
+        re.compile(r"<link\b[^>]*\bhref\s*=\s*['\"]https?://[^'\"]+['\"][^>]*>", re.IGNORECASE),
+        "External <link> stylesheet/font dependency found; embed styles/fonts inline so the artifact is self-contained offline.",
+    ),
+    (
+        re.compile(r"<script\b[^>]*\bsrc\s*=\s*['\"]https?://[^'\"]+['\"][^>]*>", re.IGNORECASE),
+        "External <script src> dependency found; PDF artifacts must be self-contained with zero external runtime scripts.",
+    ),
+    (
+        re.compile(r"<img\b[^>]*\bsrc\s*=\s*['\"]https?://[^'\"]+['\"][^>]*>", re.IGNORECASE),
+        "External remote <img src> found; prefer inline vector <svg> or embedded data URIs for a closed document.",
+    ),
+    (
+        re.compile(r"@import\s+(?:url\(\s*)?['\"]?https?://", re.IGNORECASE),
+        "External CSS @import URL found; embed all styling inline so the HTML/PDF renders deterministically offline.",
+    ),
+]
+
+# Unfinished placeholder patterns that violate narrative closure.
+PLACEHOLDER_PATTERNS = [
+    (re.compile(r"\blorem\s+ipsum\b", re.IGNORECASE), "Lorem ipsum placeholder text"),
+    (re.compile(r"\[\s*(?:insert|placeholder|todo|tbd)\b[^\]]*\]", re.IGNORECASE), "Bracketed placeholder marker"),
+    (re.compile(r"(?<![A-Za-z0-9_-])TBD(?![A-Za-z0-9_-])"), "Unresolved 'TBD' placeholder"),
+]
+
 
 def find_chrome() -> str:
     for candidate in CHROME_CANDIDATES:
@@ -52,33 +83,98 @@ def find_chrome() -> str:
     )
 
 
-def infer_window_size(html: str) -> tuple[int, int]:
-    """Match Chrome viewport size to @page size (96 CSS px per inch)."""
+def parse_page_size(html: str) -> tuple[int, int] | None:
+    """Parse @page { size: ... } into CSS pixel dimensions (96 px per inch), or None if absent."""
     m = re.search(r"@page\s*\{[^}]*size\s*:\s*([^;}]+)", html, re.IGNORECASE | re.DOTALL)
-    if m:
-        val = m.group(1).strip().lower()
-        if "a4" in val:
-            return (1123, 794) if "landscape" in val else (794, 1123)
-        if "letter" in val:
-            return (1056, 816) if "landscape" in val else (816, 1056)
-        dims = re.findall(r"([0-9.]+)\s*(in|px|mm|cm|pt)", val)
-        if len(dims) >= 2:
-            def to_px(num: float, unit: str) -> int:
-                if unit == "in":
-                    return int(round(num * 96))
-                if unit == "pt":
-                    return int(round(num * 96 / 72))
-                if unit == "mm":
-                    return int(round(num * 96 / 25.4))
-                if unit == "cm":
-                    return int(round(num * 96 / 2.54))
-                return int(round(num))
+    if not m:
+        return None
+    val = m.group(1).strip().lower()
+    if "a4" in val:
+        return (1123, 794) if "landscape" in val else (794, 1123)
+    if "letter" in val:
+        return (1056, 816) if "landscape" in val else (816, 1056)
+    dims = re.findall(r"([0-9.]+)\s*(in|px|mm|cm|pt)", val)
+    if len(dims) >= 2:
+        def to_px(num: float, unit: str) -> int:
+            if unit == "in":
+                return int(round(num * 96))
+            if unit == "pt":
+                return int(round(num * 96 / 72))
+            if unit == "mm":
+                return int(round(num * 96 / 25.4))
+            if unit == "cm":
+                return int(round(num * 96 / 2.54))
+            return int(round(num))
 
-            return (to_px(float(dims[0][0]), dims[0][1]), to_px(float(dims[1][0]), dims[1][1]))
-    # Default to 16:9 widescreen (13.333in x 7.5in) if slides exist, else Letter.
-    if 'class="slide' in html or "class='slide" in html or ".slide" in html:
-        return (1280, 720)
-    return (816, 1056)
+        return (to_px(float(dims[0][0]), dims[0][1]), to_px(float(dims[1][0]), dims[1][1]))
+    return None
+
+
+def infer_window_size(html: str) -> tuple[int, int]:
+    """Match Chrome viewport size to @page size (96 CSS px per inch); defaults to 16:9 widescreen."""
+    parsed = parse_page_size(html)
+    if parsed is not None:
+        return parsed
+    return (1280, 720)
+
+
+def static_check_page_geometry(html: str, allow_portrait: bool) -> list[dict[str, Any]]:
+    """Block missing @page size or portrait A4/Letter output unless --allow-portrait is explicitly requested."""
+    if allow_portrait:
+        return []
+    violations: list[dict[str, Any]] = []
+    parsed = parse_page_size(html)
+    if parsed is None:
+        violations.append(
+            {
+                "gate": "slide-geometry",
+                "target": "@page",
+                "message": "Missing explicit @page { size: 13.333in 7.5in; margin: 0; } declaration — Chrome would fall back to portrait A4/Letter.",
+            }
+        )
+    else:
+        w, h = parsed
+        if w <= h:
+            violations.append(
+                {
+                    "gate": "slide-geometry",
+                    "target": "@page",
+                    "message": f"Portrait @page size ({w}x{h}px) detected — use 16:9 landscape presentation deck (@page {{ size: 13.333in 7.5in; margin: 0; }}) unless --allow-portrait is explicitly requested.",
+                }
+            )
+    return violations
+
+
+def static_check_self_contained(html: str) -> list[dict[str, Any]]:
+    """Verify zero external network dependencies and zero unfinished placeholders."""
+    violations: list[dict[str, Any]] = []
+    for regex, msg in EXTERNAL_ASSET_PATTERNS:
+        m = regex.search(html)
+        if m:
+            snippet = m.group(0).strip().replace("\n", " ")[:90]
+            violations.append(
+                {
+                    "gate": "self-contained",
+                    "target": snippet,
+                    "message": msg,
+                }
+            )
+
+    # Strip <style>, <script>, and HTML comments before checking visible prose for placeholders.
+    visible = re.sub(r"<(style|script)\b[^>]*>.*?</\1>", " ", html, flags=re.IGNORECASE | re.DOTALL)
+    visible = re.sub(r"<!--.*?-->", " ", visible, flags=re.DOTALL)
+    visible = re.sub(r"<[^>]+>", " ", visible)
+    for regex, label in PLACEHOLDER_PATTERNS:
+        m = regex.search(visible)
+        if m:
+            violations.append(
+                {
+                    "gate": "self-contained",
+                    "target": f'"{m.group(0)}"',
+                    "message": f"{label} found in document text — PDF artifacts must be sound, closed documents with no unresolved placeholders.",
+                }
+            )
+    return violations
 
 
 def static_check_html_in_svg(html: str) -> list[dict[str, Any]]:
@@ -386,6 +482,39 @@ INJECTED_GATE_JS = r"""
       }
     });
 
+    // (e) Live DOM presentation geometry & broken-image checks
+    var allowPortrait = !!window.__VISUAL_PDF_ALLOW_PORTRAIT__;
+    if (!allowPortrait) {
+      if (slides.length === 0) {
+        violations.push({
+          gate: "slide-geometry",
+          target: "document",
+          message: "No .slide elements found — author as a 16:9 presentation deck with <section class=\"slide\"> frames (pass --allow-portrait only for explicitly requested portrait handouts)."
+        });
+      }
+      slides.forEach(function (slide, idx) {
+        var sr = slide.getBoundingClientRect();
+        if (sr.width > 0 && sr.height > 0 && sr.width <= sr.height) {
+          violations.push({
+            gate: "slide-geometry",
+            target: "slide#" + (idx + 1),
+            message: "Slide rendered in portrait orientation (" + sr.width.toFixed(0) + "x" + sr.height.toFixed(0) + "px); expected 16:9 landscape."
+          });
+        }
+      });
+    }
+
+    var imgs = Array.prototype.slice.call(document.querySelectorAll("img"));
+    imgs.forEach(function (img, idx) {
+      if (!img.complete || img.naturalWidth === 0) {
+        violations.push({
+          gate: "self-contained",
+          target: "img#" + (idx + 1) + " (" + (img.getAttribute("src") || "").slice(0, 60) + ")",
+          message: "Image failed to load cleanly (naturalWidth=0); inline vector <svg> or data URI so the PDF is self-contained."
+        });
+      }
+    });
+
     var reportEl = document.createElement("script");
     reportEl.id = "__visual_pdf_report__";
     reportEl.type = "application/json";
@@ -411,16 +540,22 @@ INJECTED_GATE_JS = r"""
 """
 
 
-def verify_html(html_path: Path) -> dict[str, Any]:
+def verify_html(html_path: Path, allow_portrait: bool = False) -> dict[str, Any]:
     html_text = html_path.read_text(encoding="utf-8")
-    static_violations = static_check_html_in_svg(html_text)
+    static_violations = (
+        static_check_html_in_svg(html_text)
+        + static_check_page_geometry(html_text, allow_portrait=allow_portrait)
+        + static_check_self_contained(html_text)
+    )
     win_w, win_h = infer_window_size(html_text)
 
+    flags_script = f"<script>window.__VISUAL_PDF_ALLOW_PORTRAIT__ = {'true' if allow_portrait else 'false'};</script>"
+    injected = flags_script + INJECTED_GATE_JS
     if "</body>" in html_text.lower():
         idx = html_text.lower().rfind("</body>")
-        instrumented = html_text[:idx] + INJECTED_GATE_JS + html_text[idx:]
+        instrumented = html_text[:idx] + injected + html_text[idx:]
     else:
-        instrumented = html_text + INJECTED_GATE_JS
+        instrumented = html_text + injected
 
     chrome = find_chrome()
     tmp_path = html_path.parent / f".verify-layout-{os.getpid()}.html"
@@ -464,7 +599,7 @@ def verify_html(html_path: Path) -> dict[str, Any]:
 
 
 def run_selftest() -> int:
-    """Verify both a clean document (PASS) and all 4 failure modes (FAIL)."""
+    """Verify clean 16:9 deck (PASS), all layout gates (FAIL), A4 portrait rejection (FAIL), and self-contained gate (FAIL)."""
     good_html = """<!doctype html>
 <html><head><meta charset="utf-8"><style>
 @page { size: 13.333in 7.5in; margin: 0; }
@@ -509,11 +644,35 @@ body { margin: 0; font-family: system-ui, sans-serif; }
 </body></html>
 """
 
+    portrait_a4_html = """<!doctype html>
+<html><head><meta charset="utf-8"><style>
+@page { size: A4; margin: 0.55in; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #FAF9F5; }
+</style></head><body>
+<main><h1>Accidental A4 Document</h1><p>Not a 16:9 presentation.</p></main>
+</body></html>
+"""
+
+    unclosed_html = """<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">
+<style>
+@page { size: 13.333in 7.5in; margin: 0; }
+.slide { width: 13.333in; height: 7.5in; padding: 36px; position: relative; }
+</style></head><body>
+<section class="slide"><p>Metrics are TBD pending follow-up.</p></section>
+</body></html>
+"""
+
     with tempfile.TemporaryDirectory() as tmpdir:
         good_path = Path(tmpdir) / "good.html"
         bad_path = Path(tmpdir) / "bad.html"
+        a4_path = Path(tmpdir) / "a4.html"
+        unclosed_path = Path(tmpdir) / "unclosed.html"
         good_path.write_text(good_html, encoding="utf-8")
         bad_path.write_text(bad_html, encoding="utf-8")
+        a4_path.write_text(portrait_a4_html, encoding="utf-8")
+        unclosed_path.write_text(unclosed_html, encoding="utf-8")
 
         good_res = verify_html(good_path)
         assert good_res["passed"], f"Expected clean doc to PASS, got: {good_res}"
@@ -524,14 +683,26 @@ body { margin: 0; font-family: system-ui, sans-serif; }
         for expected_gate in ("svg-html", "slide-footer", "overflow", "svg-bbox"):
             assert expected_gate in gates_hit, f"Missing expected gate {expected_gate!r}; hit={gates_hit}; all={bad_res['violations']}"
 
-    print("verify-layout selftest PASS (clean doc passed; broken doc triggered svg-html, slide-footer, overflow, svg-bbox)")
+        a4_res = verify_html(a4_path)
+        assert not a4_res["passed"], "Expected portrait A4 doc to FAIL by default"
+        assert any(v["gate"] == "slide-geometry" for v in a4_res["violations"]), f"Expected slide-geometry violation; got {a4_res['violations']}"
+        a4_optin = verify_html(a4_path, allow_portrait=True)
+        assert a4_optin["passed"], f"Expected portrait A4 doc to PASS with allow_portrait=True; got {a4_optin}"
+
+        unclosed_res = verify_html(unclosed_path)
+        assert not unclosed_res["passed"], "Expected external-dep + TBD doc to FAIL"
+        sc_msgs = [v["message"] for v in unclosed_res["violations"] if v["gate"] == "self-contained"]
+        assert len(sc_msgs) >= 2, f"Expected >=2 self-contained violations (external link + TBD); got {unclosed_res['violations']}"
+
+    print("verify-layout selftest PASS (clean 16:9 passed; broken doc hit svg-html/slide-footer/overflow/svg-bbox; portrait A4 blocked by default; external deps + TBD blocked)")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify DOM overflow, slide footer clearance, and SVG bounding boxes.")
+    parser = argparse.ArgumentParser(description="Verify DOM overflow, slide footer clearance, 16:9 geometry, self-containment, and SVG bounding boxes.")
     parser.add_argument("html", nargs="?", help="Path to HTML source file")
     parser.add_argument("--json", action="store_true", help="Print full JSON report")
+    parser.add_argument("--allow-portrait", action="store_true", help="Allow portrait/non-slide page geometry (only when user explicitly requested a portrait handout)")
     parser.add_argument("--selftest", action="store_true", help="Run built-in positive and negative gate tests")
     args = parser.parse_args()
 
@@ -545,7 +716,7 @@ def main() -> int:
         print(f"error: file not found: {html_path}", file=sys.stderr)
         return 1
 
-    result = verify_html(html_path)
+    result = verify_html(html_path, allow_portrait=args.allow_portrait)
     if args.json:
         print(json.dumps(result, indent=2))
     else:

@@ -2,13 +2,13 @@
 # Deterministic HTML -> verified PDF renderer (+ optional Ghostscript PNG rasterizer).
 #
 # Usage:
-#   render-pdf.sh <input.html> <output.pdf> [--rasterize <png-dir>] [--dpi 135] [--skip-gate]
+#   render-pdf.sh <input.html> <output.pdf> [--rasterize <png-dir>] [--dpi 135] [--allow-portrait] [--skip-gate]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ $# -lt 2 ]]; then
-  echo "Usage: $0 <input.html> <output.pdf> [--rasterize <png-dir>] [--dpi 135] [--skip-gate]" >&2
+  echo "Usage: $0 <input.html> <output.pdf> [--rasterize <png-dir>] [--dpi 135] [--allow-portrait] [--skip-gate]" >&2
   exit 2
 fi
 
@@ -19,6 +19,7 @@ shift 2
 RASTER_DIR=""
 DPI="135"
 SKIP_GATE=0
+ALLOW_PORTRAIT=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -29,6 +30,10 @@ while [[ $# -gt 0 ]]; do
     --dpi)
       DPI="${2:?--dpi requires a numeric DPI}"
       shift 2
+      ;;
+    --allow-portrait)
+      ALLOW_PORTRAIT=1
+      shift
       ;;
     --skip-gate)
       SKIP_GATE=1
@@ -71,9 +76,13 @@ if [[ -z "$CHROME_BIN" ]]; then
   exit 1
 fi
 
-# Step 1: Automated DOM + SVG Bounding-Box Gate
+# Step 1: Automated DOM + SVG + 16:9 Geometry + Closure Gate
 if [[ "$SKIP_GATE" -eq 0 ]]; then
-  CHROME_BIN="$CHROME_BIN" python3 "$SCRIPT_DIR/verify-layout.py" "$INPUT_ABS"
+  GATE_ARGS=()
+  if [[ "$ALLOW_PORTRAIT" -eq 1 ]]; then
+    GATE_ARGS+=("--allow-portrait")
+  fi
+  CHROME_BIN="$CHROME_BIN" python3 "$SCRIPT_DIR/verify-layout.py" "$INPUT_ABS" "${GATE_ARGS[@]}"
 fi
 
 # Step 2: Deterministic Headless Chrome PDF Render

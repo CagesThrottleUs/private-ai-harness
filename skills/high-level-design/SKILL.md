@@ -63,7 +63,7 @@ missing requirements at the top of the HLD.
 10. **Write ADR files** — one per decision, committed to `wiki/architecture/`
 11. **Write HLD document** — all sections assembled, committed to `.ai/YYYY-MM-DD-<feature-slug>/hld/`
 12. **Run `hld-reviewer` agent** — fix all Critical and Important findings before presenting
-13. **Human review gate** — offer/use `visual-pdf-artifacts` in **16:9 widescreen presentation deck** mode (mental model → today → problem model with `↓ Possible Solution` → proposed architecture → safety/trade-offs → staged rollout + inline Decision bubbles with "Our Recommendation" → appendix) to pair the `.md` HLD with an annotation-ready `.html` + `.pdf`, then present for approval. Do NOT invoke `writing-plans` until approved.
+13. **Human review gate** — offer/use `visual-pdf-artifacts` (self-contained 16:9 soft-aesthetic presentation deck: overview + measured impact → mental model → today → problem model with `↓ Possible Solution` → proposed architecture → safety/trade-offs → component changes → staged rollout + inline Decision bubbles with "Our rec:" → appendix) to pair the `.md` HLD with an annotation-ready `.html` + `.pdf`, then present for approval. Do NOT invoke `writing-plans` until approved.
 14. **Resolve open questions** — all must be decided or explicitly deferred before `writing-plans`
 
 ---

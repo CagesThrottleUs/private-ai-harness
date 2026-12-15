@@ -137,7 +137,7 @@ when one works best after another, it explains why and asks.
 | `using-git-worktrees` | `/using-git-worktrees` | Parallel branches without stash churn |
 | `using-superpowers` | `/using-superpowers` | How to find and invoke skills |
 | `verification-before-completion` | `/verification-before-completion` | Verify before marking done — includes linter gate (Ruff/Biome/golangci-lint/Clippy auto-detected, zero issues required, dispatches `linter-reviewer`) |
-| `visual-pdf-artifacts` | `/visual-pdf-artifacts` | Human-facing specs, architecture reviews, plans, work summaries, comprehension maps, and Feynman/teacher explanations as paired editable HTML + vector-SVG PDFs (16:9 deck or Editorial Letter/A4) with headless Chrome DOM/SVG overflow gate (`scripts/verify-layout.py`), Ghostscript visual self-inspection (`scripts/render-pdf.sh`), and CTM-aware (`tm × cm`) Acrobat comment-reading iteration loop (`scripts/extract-pdf-comments.py`) |
+| `visual-pdf-artifacts` | `/visual-pdf-artifacts` | Human-facing specs, architecture reviews, plans, work summaries, comprehension maps, and Feynman/teacher explanations as self-contained, closed **16:9 soft-aesthetic presentation PDFs** paired with editable HTML + inline vector SVG — drawing on installed frontend design skills (`impeccable`, `taste-skill`, `emil-design-eng`), verified by headless Chrome DOM/SVG/geometry/closure gate (`scripts/verify-layout.py`), Ghostscript visual self-inspection (`scripts/render-pdf.sh`), and CTM-aware (`tm × cm`) Acrobat comment-reading iteration loop (`scripts/extract-pdf-comments.py`) |
 | `writing-plans` | `/writing-plans` | Plan documents agents can execute |
 | `writing-skills` | `/writing-skills` | Author new skills |
 

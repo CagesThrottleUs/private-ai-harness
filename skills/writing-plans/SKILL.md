@@ -289,7 +289,7 @@ The plan-reviewer runs with fresh context — no brainstorming or spec history. 
 
 After `plan-reviewer` passes:
 
-- **Human review artifact (optional / recommended for multi-stage plans or stakeholder review):** Offer or use `visual-pdf-artifacts` in **16:9 widescreen presentation deck** mode to pair `.ai/<feature-slug>/plans/plans-<feature-slug>.md` with an annotation-ready `.html` + `.pdf` summarizing the architecture, staged rollout, safety gates, and inline Decision bubbles (keeping the `.md` file as the executable task checklist for workers). If the user adds Acrobat comments to the PDF, run `visual-pdf-artifacts`'s comment-extraction loop, regenerate the PDF in-place, and sync approved changes back into `plans-<feature-slug>.md`.
+- **Human review artifact (optional / recommended for multi-stage plans or stakeholder review):** Offer or use `visual-pdf-artifacts` (self-contained 16:9 soft-aesthetic presentation deck) to pair `.ai/<feature-slug>/plans/plans-<feature-slug>.md` with an annotation-ready `.html` + `.pdf` summarizing the architecture, staged rollout, safety gates, and inline Decision bubbles with explicit `"Our rec:"` recommendations (keeping the `.md` file as the executable task checklist for workers). If the user adds Acrobat comments to the PDF, run `visual-pdf-artifacts`'s comment-extraction loop, regenerate the PDF in-place, and sync approved changes back into `plans-<feature-slug>.md`.
 
 Offer execution choice:
 
