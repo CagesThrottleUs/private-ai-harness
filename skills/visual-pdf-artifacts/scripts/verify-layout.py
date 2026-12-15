@@ -1,0 +1,568 @@
+#!/usr/bin/env python3
+"""Automated DOM + SVG Bounding-Box Gate for visual-pdf-artifacts.
+
+Runs Headless Chrome `--dump-dom` with an injected verification script to enforce:
+  (a) Zero HTML elements inside <svg> (both static raw-HTML check and live DOM check)
+  (b) Every .slide body stays cleanly above .slide-foot (and within slide bounds)
+  (c) Zero horizontal or vertical scroll overflow on slides, pages, panels, tables, and bubbles
+  (d) Every SVG <text> getBBox() stays within its containing <rect> and parent <svg> viewBox
+
+Usage:
+    python3 verify-layout.py <input.html> [--json]
+    python3 verify-layout.py --selftest
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+
+CHROME_CANDIDATES = [
+    os.environ.get("CHROME_BIN", ""),
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    shutil.which("google-chrome") or "",
+    shutil.which("chromium") or "",
+    shutil.which("chromium-browser") or "",
+]
+
+# HTML tags that must NEVER appear inside <svg> (use <tspan> instead).
+HTML_IN_SVG_RE = re.compile(
+    r"<\s*(code|strong|b|i|em|span|div|p|br|ul|ol|li|table|thead|tbody|tr|td|th|h[1-6]|pre|mark|small|foreignObject)\b",
+    re.IGNORECASE,
+)
+SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.IGNORECASE | re.DOTALL)
+
+
+def find_chrome() -> str:
+    for candidate in CHROME_CANDIDATES:
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise RuntimeError(
+        "Headless Chrome not found. Install Google Chrome or set CHROME_BIN to the binary path."
+    )
+
+
+def infer_window_size(html: str) -> tuple[int, int]:
+    """Match Chrome viewport size to @page size (96 CSS px per inch)."""
+    m = re.search(r"@page\s*\{[^}]*size\s*:\s*([^;}]+)", html, re.IGNORECASE | re.DOTALL)
+    if m:
+        val = m.group(1).strip().lower()
+        if "a4" in val:
+            return (1123, 794) if "landscape" in val else (794, 1123)
+        if "letter" in val:
+            return (1056, 816) if "landscape" in val else (816, 1056)
+        dims = re.findall(r"([0-9.]+)\s*(in|px|mm|cm|pt)", val)
+        if len(dims) >= 2:
+            def to_px(num: float, unit: str) -> int:
+                if unit == "in":
+                    return int(round(num * 96))
+                if unit == "pt":
+                    return int(round(num * 96 / 72))
+                if unit == "mm":
+                    return int(round(num * 96 / 25.4))
+                if unit == "cm":
+                    return int(round(num * 96 / 2.54))
+                return int(round(num))
+
+            return (to_px(float(dims[0][0]), dims[0][1]), to_px(float(dims[1][0]), dims[1][1]))
+    # Default to 16:9 widescreen (13.333in x 7.5in) if slides exist, else Letter.
+    if 'class="slide' in html or "class='slide" in html or ".slide" in html:
+        return (1280, 720)
+    return (816, 1056)
+
+
+def static_check_html_in_svg(html: str) -> list[dict[str, Any]]:
+    """Catch HTML tags placed inside <svg> before Chrome's HTML5 parser fosters them out."""
+    violations: list[dict[str, Any]] = []
+    for svg_idx, match in enumerate(SVG_BLOCK_RE.finditer(html), start=1):
+        block = match.group(0)
+        for tag_match in HTML_IN_SVG_RE.finditer(block):
+            tag = tag_match.group(1)
+            violations.append(
+                {
+                    "gate": "svg-html",
+                    "target": f"svg#{svg_idx}",
+                    "message": f"Disallowed HTML tag <{tag}> found inside <svg> — use <tspan> instead.",
+                }
+            )
+    return violations
+
+
+INJECTED_GATE_JS = r"""
+<script id="__visual_pdf_gate__">
+(function () {
+  function runChecks() {
+    var violations = [];
+    var stats = { slides: 0, pages: 0, svgs: 0, svgTexts: 0, containersChecked: 0 };
+
+    function describeEl(el) {
+      if (!el) return "(unknown)";
+      var tag = el.tagName ? el.tagName.toLowerCase() : "node";
+      var id = el.id ? "#" + el.id : "";
+      var cls = "";
+      if (typeof el.className === "string" && el.className.trim()) {
+        cls = "." + el.className.trim().split(/\s+/).slice(0, 3).join(".");
+      }
+      var slide = el.closest ? el.closest(".slide, .page") : null;
+      var prefix = "";
+      if (slide) {
+        var all = Array.prototype.slice.call(document.querySelectorAll(".slide, .page"));
+        var idx = all.indexOf(slide) + 1;
+        prefix = (slide.classList.contains("slide") ? "slide#" : "page#") + idx + " > ";
+      }
+      return prefix + tag + id + cls;
+    }
+
+    function isVisible(el) {
+      var cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") return false;
+      var r = el.getBoundingClientRect();
+      return r.width > 0 || r.height > 0;
+    }
+
+    // (a) Zero HTML elements inside <svg> in live DOM
+    var svgs = Array.prototype.slice.call(document.querySelectorAll("svg"));
+    stats.svgs = svgs.length;
+    svgs.forEach(function (svg, svgIdx) {
+      var descendants = Array.prototype.slice.call(svg.querySelectorAll("*"));
+      descendants.forEach(function (d) {
+        if (d.namespaceURI !== "http://www.w3.org/2000/svg" || d.localName === "foreignObject") {
+          violations.push({
+            gate: "svg-html",
+            target: describeEl(svg) + " (svg#" + (svgIdx + 1) + ")",
+            message: "Non-SVG element <" + d.tagName.toLowerCase() + "> inside <svg>; use pure SVG + <tspan>."
+          });
+        }
+      });
+    });
+
+    // (b) Every .slide body stays above .slide-foot (and inside .slide)
+    var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+    stats.slides = slides.length;
+    slides.forEach(function (slide, idx) {
+      var sr = slide.getBoundingClientRect();
+      var foot = slide.querySelector(".slide-foot");
+      var limitBottom = sr.bottom;
+      if (foot && isVisible(foot)) {
+        var fr = foot.getBoundingClientRect();
+        if (fr.bottom > sr.bottom + 1.5) {
+          violations.push({
+            gate: "slide-footer",
+            target: "slide#" + (idx + 1) + " > .slide-foot",
+            message: "Footer bottom (" + fr.bottom.toFixed(1) + ") exceeds slide bottom (" + sr.bottom.toFixed(1) + ")."
+          });
+        }
+        limitBottom = fr.top;
+      }
+
+      var children = Array.prototype.slice.call(slide.children);
+      children.forEach(function (ch) {
+        if (ch === foot || !isVisible(ch)) return;
+        var cr = ch.getBoundingClientRect();
+        if (cr.bottom > limitBottom + 1.0) {
+          violations.push({
+            gate: "slide-footer",
+            target: "slide#" + (idx + 1) + " > " + ch.tagName.toLowerCase() + (ch.className ? "." + String(ch.className).trim().split(/\s+/)[0] : ""),
+            message: "Slide body bottom (" + cr.bottom.toFixed(1) + ") overlaps footer/slide limit (" + limitBottom.toFixed(1) + ")."
+          });
+        }
+        if (cr.right > sr.right + 1.5) {
+          violations.push({
+            gate: "overflow",
+            target: "slide#" + (idx + 1) + " > " + ch.tagName.toLowerCase(),
+            message: "Slide child right (" + cr.right.toFixed(1) + ") protrudes past slide right (" + sr.right.toFixed(1) + ")."
+          });
+        }
+      });
+
+      // Also check direct overflow on .slide itself
+      if (slide.scrollHeight > slide.clientHeight + 1.5) {
+        violations.push({
+          gate: "overflow",
+          target: "slide#" + (idx + 1),
+          message: "Slide vertical scroll overflow: scrollHeight=" + slide.scrollHeight + " > clientHeight=" + slide.clientHeight + "."
+        });
+      }
+      if (slide.scrollWidth > slide.clientWidth + 1.5) {
+        violations.push({
+          gate: "overflow",
+          target: "slide#" + (idx + 1),
+          message: "Slide horizontal scroll overflow: scrollWidth=" + slide.scrollWidth + " > clientWidth=" + slide.clientWidth + "."
+        });
+      }
+    });
+
+    // (c) Zero horizontal or vertical scroll overflow on pages, panels, cards, tables, bubbles
+    var pages = Array.prototype.slice.call(document.querySelectorAll(".page"));
+    stats.pages = pages.length;
+    var containerSel = [
+      ".page", ".panel", ".card", ".bubble", ".decision", ".decision-card",
+      ".callout", ".solution", ".table-wrap", "table", "[data-check-overflow]"
+    ].join(",");
+    var containers = Array.prototype.slice.call(document.querySelectorAll(containerSel));
+    var checkedSet = new Set();
+    containers.forEach(function (el) {
+      if (checkedSet.has(el) || !isVisible(el)) return;
+      checkedSet.add(el);
+      stats.containersChecked++;
+      if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1.5) {
+        violations.push({
+          gate: "overflow",
+          target: describeEl(el),
+          message: "Horizontal overflow: scrollWidth=" + el.scrollWidth + " > clientWidth=" + el.clientWidth + "."
+        });
+      }
+      if (el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1.5) {
+        violations.push({
+          gate: "overflow",
+          target: describeEl(el),
+          message: "Vertical overflow: scrollHeight=" + el.scrollHeight + " > clientHeight=" + el.clientHeight + "."
+        });
+      }
+      // Check if a panel/card/table visually spills past its parent .slide/.page/.panel
+      var parentBox = el.parentElement ? el.parentElement.closest(".slide, .page, .panel, .card") : null;
+      if (parentBox && parentBox !== el && isVisible(parentBox)) {
+        var er = el.getBoundingClientRect();
+        var pr = parentBox.getBoundingClientRect();
+        if (er.right > pr.right + 1.5) {
+          violations.push({
+            gate: "overflow",
+            target: describeEl(el),
+            message: "Element right (" + er.right.toFixed(1) + ") spills past container right (" + pr.right.toFixed(1) + ")."
+          });
+        }
+        if (er.bottom > pr.bottom + 1.5) {
+          violations.push({
+            gate: "overflow",
+            target: describeEl(el),
+            message: "Element bottom (" + er.bottom.toFixed(1) + ") spills past container bottom (" + pr.bottom.toFixed(1) + ")."
+          });
+        }
+      }
+    });
+
+    // (d) Every SVG <text> getBBox() stays within its containing <rect> and viewBox
+    function toSvgCoords(svg, el, bbox) {
+      var svgCtm = svg.getScreenCTM();
+      var elCtm = el.getScreenCTM();
+      if (!svgCtm || !elCtm) {
+        return { x: bbox.x, y: bbox.y, right: bbox.x + bbox.width, bottom: bbox.y + bbox.height, width: bbox.width, height: bbox.height };
+      }
+      var m = svgCtm.inverse().multiply(elCtm);
+      var pts = [
+        [bbox.x, bbox.y],
+        [bbox.x + bbox.width, bbox.y],
+        [bbox.x, bbox.y + bbox.height],
+        [bbox.x + bbox.width, bbox.y + bbox.height]
+      ];
+      var xs = [], ys = [];
+      pts.forEach(function (p) {
+        var tx = m.a * p[0] + m.c * p[1] + m.e;
+        var ty = m.b * p[0] + m.d * p[1] + m.f;
+        xs.push(tx);
+        ys.push(ty);
+      });
+      var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+      var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+      return { x: minX, y: minY, right: maxX, bottom: maxY, width: maxX - minX, height: maxY - minY };
+    }
+
+    svgs.forEach(function (svg, svgIdx) {
+      var vbAttr = svg.getAttribute("viewBox");
+      if (!vbAttr) {
+        violations.push({
+          gate: "svg-bbox",
+          target: describeEl(svg) + " (svg#" + (svgIdx + 1) + ")",
+          message: "<svg> is missing a viewBox attribute."
+        });
+        return;
+      }
+      var parts = vbAttr.trim().split(/[\s,]+/).map(Number);
+      if (parts.length !== 4 || parts.some(isNaN)) {
+        violations.push({
+          gate: "svg-bbox",
+          target: describeEl(svg) + " (svg#" + (svgIdx + 1) + ")",
+          message: "Invalid viewBox attribute: " + vbAttr
+        });
+        return;
+      }
+      var vx = parts[0], vy = parts[1], vw = parts[2], vh = parts[3];
+
+      // Collect <rect> elements in paint order
+      var allEls = Array.prototype.slice.call(svg.querySelectorAll("rect, text"));
+      var rects = [];
+      var textBoxes = [];
+      allEls.forEach(function (el, paintOrder) {
+        if (!isVisible(el)) return;
+        if (el.localName === "rect") {
+          try {
+            var rb = el.getBBox();
+            if (rb.width > 1 && rb.height > 1) {
+              var tr = toSvgCoords(svg, el, rb);
+              rects.push({ el: el, box: tr, area: tr.width * tr.height, order: paintOrder, parent: el.parentElement });
+            }
+          } catch (e) {}
+        } else if (el.localName === "text") {
+          var content = (el.textContent || "").trim();
+          if (!content) return;
+          stats.svgTexts++;
+          try {
+            var tb = el.getBBox();
+            if (tb.width <= 0 && tb.height <= 0) return;
+            var tt = toSvgCoords(svg, el, tb);
+            var snippet = content.slice(0, 42);
+            var tol = 1.5;
+
+            // Check against viewBox
+            if (tt.x < vx - tol || tt.right > vx + vw + tol || tt.y < vy - tol || tt.bottom > vy + vh + tol) {
+              violations.push({
+                gate: "svg-bbox",
+                target: describeEl(svg) + ' > text "' + snippet + '"',
+                message: "SVG <text> bbox [" + tt.x.toFixed(1) + "," + tt.y.toFixed(1) + ".." + tt.right.toFixed(1) + "," + tt.bottom.toFixed(1) + "] exceeds viewBox [" + vx + "," + vy + ".." + (vx + vw) + "," + (vy + vh) + "]."
+              });
+            }
+
+            // Find containing <rect>: prefer smallest earlier <rect> whose bounds contain the text center
+            // (preferring same-parent <g> rect if one exists).
+            var cx = tt.x + tt.width / 2;
+            var cy = tt.y + tt.height / 2;
+            var sameGroupRect = null;
+            var bestRect = null;
+            rects.forEach(function (r) {
+              if (r.order >= paintOrder) return;
+              var rb = r.box;
+              var containsCenter = cx >= rb.x - 2 && cx <= rb.right + 2 && cy >= rb.y - 2 && cy <= rb.bottom + 2;
+              if (!containsCenter) return;
+              if (r.parent === el.parentElement && rb.width >= 20 && rb.height >= 12) {
+                if (!sameGroupRect || r.area < sameGroupRect.area) sameGroupRect = r;
+              }
+              // Skip hairline bars (height <= 8) or full-canvas background rects (> 90% of viewBox)
+              if (rb.height <= 8 || rb.width <= 8) return;
+              if (rb.width >= vw * 0.95 && rb.height >= vh * 0.95) return;
+              if (!bestRect || r.area < bestRect.area) bestRect = r;
+            });
+
+            var container = sameGroupRect || bestRect;
+            if (container) {
+              var cb = container.box;
+              if (tt.x < cb.x - tol || tt.right > cb.right + tol || tt.y < cb.y - tol || tt.bottom > cb.bottom + tol) {
+                violations.push({
+                  gate: "svg-bbox",
+                  target: describeEl(svg) + ' > text "' + snippet + '"',
+                  message: "SVG <text> bbox [" + tt.x.toFixed(1) + "," + tt.y.toFixed(1) + ".." + tt.right.toFixed(1) + "," + tt.bottom.toFixed(1) + "] overflows containing <rect> [" + cb.x.toFixed(1) + "," + cb.y.toFixed(1) + ".." + cb.right.toFixed(1) + "," + cb.bottom.toFixed(1) + "]."
+                });
+              }
+            }
+
+            textBoxes.push({ text: snippet, box: tt });
+          } catch (e) {}
+        }
+      });
+
+      // Check sibling <text> collisions inside the same <svg>
+      for (var i = 0; i < textBoxes.length; i++) {
+        for (var j = i + 1; j < textBoxes.length; j++) {
+          var a = textBoxes[i].box, b = textBoxes[j].box;
+          var ox = Math.min(a.right, b.right) - Math.max(a.x, b.x);
+          var oy = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+          if (ox > 4 && oy > 4) {
+            violations.push({
+              gate: "svg-overlap",
+              target: describeEl(svg),
+              message: 'Overlapping SVG <text> elements: "' + textBoxes[i].text + '" and "' + textBoxes[j].text + '" (overlap ' + ox.toFixed(1) + "x" + oy.toFixed(1) + ")."
+            });
+          }
+        }
+      }
+    });
+
+    var reportEl = document.createElement("script");
+    reportEl.id = "__visual_pdf_report__";
+    reportEl.type = "application/json";
+    reportEl.textContent = JSON.stringify({ stats: stats, violations: violations });
+    document.body.appendChild(reportEl);
+  }
+
+  function start() {
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(runChecks, runChecks);
+    } else {
+      runChecks();
+    }
+  }
+
+  if (document.readyState === "complete") {
+    start();
+  } else {
+    window.addEventListener("load", start);
+  }
+})();
+</script>
+"""
+
+
+def verify_html(html_path: Path) -> dict[str, Any]:
+    html_text = html_path.read_text(encoding="utf-8")
+    static_violations = static_check_html_in_svg(html_text)
+    win_w, win_h = infer_window_size(html_text)
+
+    if "</body>" in html_text.lower():
+        idx = html_text.lower().rfind("</body>")
+        instrumented = html_text[:idx] + INJECTED_GATE_JS + html_text[idx:]
+    else:
+        instrumented = html_text + INJECTED_GATE_JS
+
+    chrome = find_chrome()
+    tmp_path = html_path.parent / f".verify-layout-{os.getpid()}.html"
+    tmp_path.write_text(instrumented, encoding="utf-8")
+
+    try:
+        cmd = [
+            chrome,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--virtual-time-budget=3000",
+            f"--window-size={win_w},{win_h}",
+            "--dump-dom",
+            tmp_path.resolve().as_uri(),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=45, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(f"Chrome --dump-dom failed (exit {proc.returncode}): {proc.stderr.strip()}")
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+
+    m = re.search(
+        r'<script[^>]*id="__visual_pdf_report__"[^>]*>(.*?)</script>',
+        proc.stdout,
+        re.DOTALL | re.IGNORECASE,
+    )
+    if not m:
+        raise RuntimeError("Layout gate script did not emit __visual_pdf_report__ in dumped DOM.")
+
+    data = json.loads(m.group(1))
+    all_violations = static_violations + data.get("violations", [])
+    return {
+        "file": str(html_path),
+        "viewport": [win_w, win_h],
+        "stats": data.get("stats", {}),
+        "passed": len(all_violations) == 0,
+        "violations": all_violations,
+    }
+
+
+def run_selftest() -> int:
+    """Verify both a clean document (PASS) and all 4 failure modes (FAIL)."""
+    good_html = """<!doctype html>
+<html><head><meta charset="utf-8"><style>
+@page { size: 13.333in 7.5in; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #FAF9F5; }
+.slide { width: 13.333in; height: 7.5in; padding: 36px 48px 52px; position: relative; display: flex; flex-direction: column; }
+.panel { background: #FFF; border: 1px solid #E2E0D8; border-radius: 10px; padding: 16px; }
+.slide-foot { position: absolute; left: 48px; right: 48px; bottom: 16px; height: 24px; font-size: 11px; }
+</style></head><body>
+<section class="slide">
+  <div class="panel">
+    <svg viewBox="0 0 400 100" width="400" height="100">
+      <rect x="10" y="10" width="180" height="60" rx="8" fill="#EFF6FF" stroke="#93C5FD"/>
+      <text x="100" y="45" text-anchor="middle" font-size="14" fill="#161614"><tspan>Clean SVG</tspan></text>
+    </svg>
+  </div>
+  <footer class="slide-foot">Selftest 1 / 1</footer>
+</section>
+</body></html>
+"""
+
+    bad_html = """<!doctype html>
+<html><head><meta charset="utf-8"><style>
+@page { size: 13.333in 7.5in; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; }
+.slide { width: 13.333in; height: 7.5in; padding: 24px; position: relative; }
+.panel { width: 120px; height: 30px; overflow: hidden; border: 1px solid #ccc; }
+.tall { height: 700px; background: #eee; }
+.slide-foot { position: absolute; left: 24px; right: 24px; bottom: 12px; height: 24px; }
+</style></head><body>
+<section class="slide">
+  <div class="panel">This text is intentionally far too long to fit inside a 120x30 panel without overflowing.</div>
+  <svg viewBox="0 0 200 80" width="200" height="80">
+    <rect x="10" y="10" width="60" height="30" fill="#FFF" stroke="#ccc"/>
+    <text x="15" y="30" font-size="16">Overflowing SVG label text past rect and viewBox</text>
+    <code>bad-html-inside-svg</code>
+  </svg>
+  <div class="tall">Hits footer</div>
+  <footer class="slide-foot">Bad 1 / 1</footer>
+</section>
+</body></html>
+"""
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        good_path = Path(tmpdir) / "good.html"
+        bad_path = Path(tmpdir) / "bad.html"
+        good_path.write_text(good_html, encoding="utf-8")
+        bad_path.write_text(bad_html, encoding="utf-8")
+
+        good_res = verify_html(good_path)
+        assert good_res["passed"], f"Expected clean doc to PASS, got: {good_res}"
+
+        bad_res = verify_html(bad_path)
+        assert not bad_res["passed"], "Expected broken doc to FAIL"
+        gates_hit = {v["gate"] for v in bad_res["violations"]}
+        for expected_gate in ("svg-html", "slide-footer", "overflow", "svg-bbox"):
+            assert expected_gate in gates_hit, f"Missing expected gate {expected_gate!r}; hit={gates_hit}; all={bad_res['violations']}"
+
+    print("verify-layout selftest PASS (clean doc passed; broken doc triggered svg-html, slide-footer, overflow, svg-bbox)")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Verify DOM overflow, slide footer clearance, and SVG bounding boxes.")
+    parser.add_argument("html", nargs="?", help="Path to HTML source file")
+    parser.add_argument("--json", action="store_true", help="Print full JSON report")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in positive and negative gate tests")
+    args = parser.parse_args()
+
+    if args.selftest:
+        return run_selftest()
+    if not args.html:
+        parser.error("provide an HTML file path or --selftest")
+
+    html_path = Path(args.html).expanduser().resolve()
+    if not html_path.is_file():
+        print(f"error: file not found: {html_path}", file=sys.stderr)
+        return 1
+
+    result = verify_html(html_path)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        st = result["stats"]
+        if result["passed"]:
+            print(
+                f"PASS: {html_path.name} "
+                f"(slides={st.get('slides', 0)}, pages={st.get('pages', 0)}, "
+                f"svgs={st.get('svgs', 0)}, svgTexts={st.get('svgTexts', 0)}, "
+                f"containers={st.get('containersChecked', 0)}, violations=0)"
+            )
+        else:
+            print(f"FAIL: {html_path.name} ({len(result['violations'])} violation(s))")
+            for v in result["violations"]:
+                print(f"  [{v['gate']}] {v['target']}: {v['message']}")
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
