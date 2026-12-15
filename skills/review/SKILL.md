@@ -19,7 +19,7 @@ Single entry point for all reviews. Routes to the right agent(s), collects requi
 | `/review tests` | Test quality (meaningful assertions, TC coverage, mutation resistance) |
 | `/review security` | Adversarial security review (threat model, OWASP, future attack surface) |
 | `/review full` | Full project review (all dimensions, whole codebase) |
-| `/review all` | All PR-scoped agents in parallel (pr + spec + tests + security) |
+| `/review all` | Full PR-scoped suite (pr + applicable spec/tests/security in parallel); use for multi-dimension feature PRs, not as a default tax on small single-concern PRs |
 | `/review auto` | Publish every available reviewer and its purpose, then choose and run applicable reviewers on the requested codebase or diff |
 | `/review lang` | Language-expert review (10 dimensions — type system, UB, idioms, ownership, concurrency, etc.) |
 | `/review ci` | CI/CD pipeline review (stage completeness, security hygiene, coverage gate, DORA readiness) |
@@ -206,11 +206,16 @@ specified. It does not change `/review all` or the individual commands.
    branch/PR diff. Inspect relevant files and artifacts, language, CI, and
    available base/head commits. Map each candidate to the specific files or
    diff it can review. Select only agents with relevant evidence and *all*
-   required inputs in their own `agents/<name>.md` contract. The user's
-   explicit scope overrides inferred scope. A whole-codebase request does not
-   turn a diff-only agent into a whole-project reviewer; if no valid diff
-   exists, skip it with a reason. A missing spec, staging scan configuration,
-   proof verdict, or report is not an invitation to invent one.
+   required inputs in their own `agents/<name>.md` contract. For a small,
+   self-contained diff the main agent has already read line-by-line, prefer
+   dispatching only the 1–2 specific subagents whose independent dimension
+   check materially reduces risk (e.g., `security-reviewer` on a trust
+   boundary, `language-expert-reviewer` on concurrency/UB, or `pr-reviewer`
+   for an unanchored second opinion) rather than every technically eligible
+   agent. The user's explicit scope overrides inferred scope. A whole-codebase
+   request does not turn a diff-only agent into a whole-project reviewer; if no
+   valid diff exists, skip it with a reason. A missing spec, staging scan
+   configuration, proof verdict, or report is not an invitation to invent one.
 3. Show the selection plan (`agent -> exact scope -> why -> inputs`) alongside
    the full inventory **before** dispatch. Dispatch the selected agents with
    their original instructions and required inputs; pass `REPORT_FILE` where
@@ -225,23 +230,32 @@ specified. It does not change `/review all` or the individual commands.
 
 ### Step 3 — `/review all` (conditional parallel dispatch)
 
-First scan the diff to decide which agents have something to review:
+Use `/review all` when a PR genuinely spans multiple dimensions (code + spec +
+tests + security) or when the user explicitly requests the full PR suite. For a
+small, localized PR whose full diff the main agent has already read
+line-by-line, prefer a targeted `/review <type>` (e.g. `/review pr` alone or
+paired with one specific specialist for clean, independent verification) rather
+than fanning out all four agents.
+
+When running `/review all`, scan the diff first to decide which of the four
+agents actually have live scope to review — never dispatch an agent whose
+dimension isn't active:
 
 ```bash
 CHANGED=$(git diff $BASE..$HEAD --name-only)
 echo "$CHANGED" | grep -qE '(test|spec)' && TESTS=1 || TESTS=0
-echo "$CHANGED" | grep -vqE '\.(md|txt)$' && CODE=1 || CODE=0
 ```
 
 Dispatch in parallel by rule. Always pass REPORT_FILE so findings go to a file,
-not into the caller's context:
+not into the caller's context, and record a one-line skip reason for any
+omitted agent:
 
 | Agent | Dispatch when | Inputs |
 |-------|---------------|--------|
 | pr-reviewer | always | DESCRIPTION, BASE_SHA, HEAD_SHA, REQUIREMENTS, REPORT_FILE |
-| spec-impl-reviewer | always | SPEC_PATH, BASE_SHA, HEAD_SHA, REPORT_FILE |
-| test-quality-reviewer | TESTS=1 | SPEC_PATH, BASE_SHA, HEAD_SHA, REPORT_FILE |
-| security-reviewer | CODE=1 (skip only if docs/comment-only) | DESCRIPTION, BASE_SHA, HEAD_SHA, SPEC_PATH, REPORT_FILE |
+| spec-impl-reviewer | a spec or ticket with acceptance criteria exists | SPEC_PATH, BASE_SHA, HEAD_SHA, REPORT_FILE |
+| test-quality-reviewer | TESTS=1 (or behavior changed that requires tests) | SPEC_PATH, BASE_SHA, HEAD_SHA, REPORT_FILE |
+| security-reviewer | diff touches auth/authz, untrusted input handling, data access, external comms, secrets, crypto, permissions, or security-sensitive config (never skip on auth/payments/PII/security boundaries regardless of size) | DESCRIPTION, BASE_SHA, HEAD_SHA, SPEC_PATH, REPORT_FILE |
 
 Wait for all dispatched agents, then produce the aggregated report (Step 4).
 

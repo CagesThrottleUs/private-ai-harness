@@ -9,7 +9,7 @@ Route to the right review agent(s) for what you've built. Reviews are mandatory 
 
 **Core principle:** Review early, review often — at milestones, across completed branches, and before merge.
 
-**Executing a plan?** `subagent-driven-development` and `executing-plans` end with a whole-branch review using [code-reviewer.md](code-reviewer.md) (and `finishing-a-development-branch` runs `/review all`). Follow their review steps rather than adding a separate review after each task.
+**Executing a plan?** `subagent-driven-development` and `executing-plans` end with a whole-branch review using [code-reviewer.md](code-reviewer.md) (and `finishing-a-development-branch` runs a right-sized branch review). Follow their review steps rather than adding a separate review after each task.
 
 `pr-reviewer` walks every commit in the range, not just the aggregate diff — if it flags the range as too large to review thoroughly, split the PR before re-requesting review rather than pushing for a faster pass.
 
@@ -57,7 +57,7 @@ static analysis) but do not replace the human gate on high-blast-radius code.
 
 | Agent | Invocation | Use when |
 |-------|-----------|----------|
-| `pr-reviewer` | `/review pr` | Every PR, always. 6 dimensions (code quality, docs, security, reliability, performance, AI-authored-code risk) + traceability. Blocks without spec. |
+| `pr-reviewer` | `/review pr` | Independent diff review across 6 dimensions (code quality, docs, security, reliability, performance, AI-authored-code risk) + traceability. Use for a clean second-pair-of-eyes pass on small/medium PRs or as part of a wider suite. |
 | `spec-impl-reviewer` | `/review spec` | You have a spec and want to verify the implementation actually satisfies acceptance criteria — not just that annotations exist. |
 | `test-quality-reviewer` | `/review tests` | Tests were added or modified. Checks meaningful assertions, spec TC coverage, mutation resistance, anti-patterns. |
 | `security-reviewer` | `/review security` | PR touches auth, input handling, data access, external communication, config, or adds new endpoints/handlers. |
@@ -82,7 +82,7 @@ static analysis) but do not replace the human gate on high-blast-radius code.
 | `api-versioning-reviewer` | `/review versioning` | When versioning strategy is defined or updated. Validates ADR, breaking change policy, Sunset headers, migration guides, CI detection — 5 dimensions. Not in `/review all`. |
 | `sequence-diagram-reviewer` | `/review sequence` | When sequence diagrams are written. Validates flow coverage, error paths, arrow types (sync/async), auth boundary, HLD participant alignment — 5 dimensions. Not in `/review all`. |
 | `load-test-reviewer` | `/review performance` | When load tests are written. Validates NFR-aligned thresholds, smoke test, realistic traffic, appropriate test types (soak for 99.9% availability), CI integration — 6 dimensions. Not in `/review all`. |
-| **All at once** | `/review all` | Before any merge. Runs all four PR-scoped agents in parallel. |
+| **Full PR suite** | `/review all` | Multi-dimension feature PRs where code, spec, tests, and security all warrant parallel independent subagents. Not required as a flat 4-agent tax on small, single-concern PRs. |
 
 Every row above also carries `pr-review-non-negotiables` — a global,
 tool-agnostic gate (backward compat, migration, performance, reuse, testing,
@@ -95,22 +95,23 @@ inherit it as a standing check even where it isn't spelled out per-agent.
 
 ## When to Use Which
 
-### Minimum (every PR)
+**Size and risk drive subagent selection — do not fan out 4 subagents on every PR by default.** Before dispatching, inspect what changed and ask what a clean, independent subagent adds that your own read cannot:
+
+- **Independent verification (breaking framing bias):** a fresh subagent sees only the diff and contract, not the conversation that produced the code. On a small, localized PR whose full diff you already read line-by-line, **one targeted subagent** (or two when a distinct risk dimension like security is live) gives you clean independence without paying for 3–5 redundant reads.
+- **Dimension depth & breadth:** dispatch additional specialists only for dimensions genuinely at risk in this diff — or when the PR is large enough that splitting dimensions across isolated contexts prevents blind spots.
+- **Standing security rule:** never skip `security-reviewer` (or human review) when AI-authored code touches auth, payments, PII, or security boundaries — regardless of PR size.
+
+### Small or single-concern PR (direct read + targeted independence)
 ```
 /review pr
 ```
+Or pair with one specific specialist whose risk is live (e.g. `/review security`, `/review tests`, `/review lang`).
 
-### Standard (recommended for all feature PRs)
+### Multi-dimension feature PR (spec + tests + code/security surfaces)
 ```
 /review all
 ```
-Runs pr-reviewer + spec-impl-reviewer + test-quality-reviewer + security-reviewer in parallel.
-
-### Before merge (mandatory)
-```
-/review all
-```
-All four agents. Aggregated report. No merge if any Critical finding.
+Runs the applicable subset of `pr-reviewer`, `spec-impl-reviewer`, `test-quality-reviewer`, and `security-reviewer` in parallel, skipping any agent whose dimension isn't active in the diff (with a one-line reason). No merge if any Critical finding.
 
 ### Full codebase audit (periodic)
 ```
@@ -122,7 +123,7 @@ Not per-PR. Use after significant milestones or before production releases.
 ```
 /review lang
 ```
-Use when: C++/Rust code with complex ownership; performance-critical code; onboarding to a codebase with unusual language patterns; before a release on safety-critical code. Asks for language + standard, then runs 10 dimensions.
+Use when: C++/Rust code with complex ownership; performance-critical code; subtle concurrency/UB/lifetime risks; onboarding to a codebase with unusual language patterns; before a release on safety-critical code. Asks for language + standard, then runs 10 dimensions.
 
 ---
 
@@ -139,18 +140,15 @@ When dispatching any reviewer agent:
 
 ## How to Request
 
-**Quick (most common):**
+**Right-sized (default):** inspect the diff first, then pick the specific dimension(s) that need clean, independent subagent verification:
 ```
-/review all
+/review pr            ← clean independent pass on a small/focused PR
+/review security      ← targeted security check on a trust boundary
+/review spec          ← targeted spec-vs-implementation check
+/review tests         ← targeted test quality / mutation honesty check
+/review all           ← full PR-scoped suite for multi-dimension feature PRs
 ```
-The `review` skill collects inputs, dispatches all agents in parallel, aggregates results.
-
-**Targeted:**
-```
-/review security      ← just security
-/review spec          ← just spec correctness
-/review tests         ← just test quality
-```
+The `review` skill collects inputs, dispatches only the selected agent(s) in parallel, and aggregates results.
 
 **Direct from chat:**
 - "review my PR" → routes to `/review pr`

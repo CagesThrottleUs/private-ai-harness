@@ -46,9 +46,10 @@ grouped by the job it does. Read it before choosing.
 5. **Suggest, don't chain.** When a tool finishes, name the one or two tools
    that would plausibly come next and why. The user decides.
 6. **Reviewing a PR?** Use `giving-code-review`. It explains the change
-   first (concepts and architecture), dispatches the reviewer subagents in
-   parallel, and returns per-file draft comments graded
-   blocker/critical/high/med/low with an approve or request-changes verdict.
+   first (concepts and architecture), reviews directly and dispatches only
+   the targeted independent subagent(s) the diff's size and risk warrant, and
+   returns per-file draft comments graded blocker/critical/high/med/low with
+   an approve or request-changes verdict.
 7. **Domain overlay.** If the files match a `<domain>-advisor`'s detection
    signals, read that advisor first; it decides which of the overlapping
    installed skills to use for each sub-task. Today that is `android-advisor`

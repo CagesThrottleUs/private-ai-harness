@@ -1,6 +1,6 @@
 ---
 name: giving-code-review
-description: Use when acting as the reviewer for a pull request via gh — someone else's PR, or your own PR before requesting external review. Distinct from requesting-code-review (asking the harness's reviewer agents to review your own in-progress branch). Determines self vs external review stance, walks every commit, first explains the change Feynman-style (concepts and architecture, not files), dispatches reviewer subagents in parallel, runs a trust-but-verify pass on claims, then drafts per-file PR comments graded blocker/critical/high/med/low with an approve or request-changes verdict.
+description: Use when acting as the reviewer for a pull request via gh — someone else's PR, or your own PR before requesting external review. Distinct from requesting-code-review (asking the harness's reviewer agents to review your own in-progress branch). Determines self vs external review stance, walks every commit, first explains the change Feynman-style (concepts and architecture, not files), decides which dimensions genuinely need clean, independent subagent verification rather than fanning out on every PR size, runs a trust-but-verify pass on claims, then drafts per-file PR comments graded blocker/critical/high/med/low with an approve or request-changes verdict.
 ---
 
 # Giving Code Review
@@ -68,45 +68,82 @@ ahead of the review output.
 
 ---
 
-## Step 3: Review across dimensions with subagents
+## Step 3: Review across dimensions — direct pass + targeted independent subagents
 
-Use the `/engineer` catalogue (the *Review* group and its subagents) to pick
-the reviewers this diff needs, and dispatch them **in parallel** as
-subagents. Choose from what the diff actually touches, and say in one line
-per agent why it was picked or skipped:
+Do not fan out 3–5 subagents by default across every PR size. By Step 2 you
+have already walked every commit and read the diff — start by deciding what
+your own direct pass covers cleanly versus where a fresh, independent subagent
+actually reduces risk.
 
-- `pr-reviewer` — always: code quality, docs, security, reliability,
-  performance, AI-authored-code risk, plus its adversarial pass (empty/zero/
-  negative/unicode inputs, loop bounds, concurrency, numeric edge cases).
-- `language-expert-reviewer` — whenever the diff has non-trivial code in a
-  language it covers.
-- `security-reviewer` — auth, input handling, data access, external
-  communication, secrets, or configuration.
-- `test-quality-reviewer` — tests were added or changed, or should have been.
-- `spec-impl-reviewer` — a spec or ticket with acceptance criteria exists.
-- Any artifact-specific reviewer whose artifact is in the diff (CI config,
+1. **Always cover the core dimensions directly first:** code quality, docs,
+   security, reliability, performance, AI-authored-code risk, an adversarial
+   edge-case pass (empty/zero/negative/unicode inputs, loop bounds,
+   concurrency, numeric edge cases), and `pr-review-non-negotiables` (the
+   cross-cutting gate: backward compat, migration, performance, reuse,
+   testing, security, why/ROI, UX, determinism, over/underengineering,
+   compatibility matrix — sitting above the other dimensions).
+2. **Dispatch subagents deliberately — only for dimensions that earn an
+   independent second read.** A subagent's real value is **clean
+   independence** (zero framing bias from the PR description or your Step 2
+   mental model) and **specialist depth or context bandwidth**, not repeating
+   a read you just finished:
+   - **Small, self-contained PR you read line-by-line:** keep it lean. Zero
+     subagents is fine when the change is straightforward and low-risk;
+     otherwise dispatch **1–2 targeted subagents** specifically for the
+     dimension(s) where a clean, unanchored second opinion matters (for
+     example: `security-reviewer` when a real trust boundary moved,
+     `language-expert-reviewer` on tricky concurrency/ownership/UB,
+     `test-quality-reviewer` when test honesty is questionable, or a single
+     cold `pr-reviewer` in **self-review mode** to break author confirmation
+     bias).
+   - **Larger or multi-subsystem PR (diff doesn't fit cleanly in one mental
+     pass, or spans distinct high-risk surfaces):** dispatch the matching
+     subset of reviewers **in parallel** so each dimension gets an isolated,
+     unbiased context.
+   - **Never skip `security-reviewer`** (nor human review) when AI-authored
+     code touches authentication, authorization, payments, PII, crypto, or a
+     security boundary — regardless of PR size.
+
+Use the `/engineer` catalogue (the *Review* group and its subagents) as the
+menu to choose from — never a mandatory checklist. Pick only what carries real
+risk or benefits from independent verification, and state in one line why each
+dispatched subagent was chosen (and what independent question it answers) and
+why others were skipped:
+
+- `pr-reviewer` — independent second-pair-of-eyes diff review (code quality,
+  docs, security, reliability, performance, AI-authored-code risk, adversarial
+  pass); high value in self-review mode or on large/complex diffs, unnecessary
+  to double-read a tiny external PR you already inspected line-by-line.
+- `language-expert-reviewer` — only when the diff has subtle language-level
+  risk (UB, ownership/lifetimes, concurrency/races, type-system or ABI traps)
+  in a language it covers.
+- `security-reviewer` — when a real trust boundary moves (auth/authz,
+  untrusted input handling, data access, external comms, secrets, crypto, or
+  security-sensitive config) — not merely because any code file changed.
+- `test-quality-reviewer` — when non-trivial test logic changed, or when
+  behavior changed enough that test honesty / mutation resistance is a real
+  risk.
+- `spec-impl-reviewer` — when a spec or ticket with non-trivial acceptance
+  criteria exists that could diverge subtly from the implementation.
+- Any artifact-specific reviewer whose artifact materially changed (CI config,
   API contract, migrations, IaC, observability, E2E…), as `/review auto`
   would select it.
 - A matching domain overlay first when its signals match (e.g.
   `android-advisor` for `.kt`/Compose), so domain specialists judge their
   part.
 
-Pass every required input from the catalogue (`BASE_SHA`/`HEAD_SHA` from the
-PR's merge base and head, `PR_NUMBER`, `SPEC_PATH` when one exists) and a
-`REPORT_FILE` per agent under the session workspace, so long reports stay
-out of the conversation. The checklist does not depend on this repo: if no
-agent can run, walk the diff yourself against the same dimensions and say so.
+For each subagent you **do** dispatch, pass every required input from the
+catalogue (`BASE_SHA`/`HEAD_SHA` from the PR's merge base and head,
+`PR_NUMBER`, `SPEC_PATH` when one exists), a crisp focus stating what
+independent check you want from it (without pre-judging findings or telling it
+what to ignore), and a `REPORT_FILE` under the session workspace so long
+reports stay out of the conversation. If no subagent is needed (or none can
+run), rely on your direct pass and say so clearly.
 
 Subagent findings are candidates, not verdicts. Before a finding becomes a
 draft comment, open the cited code and confirm it; drop what doesn't hold,
 merge duplicates across agents, and keep the dimension that best names the
 risk.
-
-Also apply `pr-review-non-negotiables` — the cross-cutting gate (backward
-compat, migration, performance, reuse, testing, security, why/ROI, UX,
-determinism, over/underengineering, compatibility matrix) — regardless of
-which reviewer tool is doing the walking (`pr-reviewer`, `scout-pr-review`, or
-by hand). It sits above the five/six dimensions, not inside them.
 
 ---
 
@@ -199,8 +236,9 @@ as-is:
 
 1. **Overall status** — `approve` or `request-changes`, a one-paragraph
    reason, and a count per severity level.
-2. **Reviewers run** — each subagent dispatched (and each skipped, with why),
-   and the dimensions it covered.
+2. **Reviewers run** — what you reviewed directly, each specific subagent
+   dispatched (what independent dimension/check it ran), and any skipped with
+   a one-line reason.
 3. **Draft comments, grouped by file** in diff order. Each comment is pinned
    to the line (or `start-end` range) on the PR's head side, as it would
    appear inline on GitHub, and carries its severity and dimension:

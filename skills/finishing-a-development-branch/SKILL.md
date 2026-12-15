@@ -128,19 +128,31 @@ If zero AND the branch exposes an external endpoint → ask about `dast-testing`
 
 ### Step 1.5: Review Gate
 
-Run `/review all` before presenting merge/PR options. All four agents run in parallel.
+Size the review to what this branch actually changed before presenting merge/PR
+options — do not blindly fan out all four agents on every small PR:
 
-```
-/review all
-```
+- **Inspect the diff first** (`git diff <base-branch>...HEAD --stat` and read
+  changed files directly if small). Decide which specific independent
+  reviewer subagent(s) add clean, unanchored verification on live risk
+  dimensions:
+  - Small, single-concern branch you already read line-by-line: dispatch the
+    targeted reviewer(s) that matter (e.g., `/review pr` for an independent
+    second pair of eyes, plus `/review security` if a real trust boundary
+    moved). Never skip `security-reviewer` on auth, payments, PII, or security
+    boundaries regardless of size.
+  - Multi-dimension feature branch (spec + tests + code/security surfaces): run
+    `/review all` (which conditionally dispatches only the active dimensions in
+    parallel).
 
-This dispatches: pr-reviewer + spec-impl-reviewer + test-quality-reviewer + security-reviewer.
-
-The aggregated summary is written to `.ai/YYYY-MM-DD-<feature-slug>/reports/reports-<branch>-review-summary.md`.
+Record the verdict — including which reviewers ran and why others were skipped
+— in `.ai/YYYY-MM-DD-<feature-slug>/reports/reports-<branch>-review-summary.md`.
 This is the authoritative branch verdict. `pr-creator` consumes it — do not run
 the suite again downstream.
 
-**Dispatch additional reviewers** for changed artifact types — read [references/artifact-reviewers.md](references/artifact-reviewers.md), check `git diff <base-branch>...HEAD --name-only`, and dispatch matching reviewers in parallel with `/review all`. All Critical findings from all agents block merge.
+**Dispatch additional artifact reviewers** only for artifact types that
+materially changed — read [references/artifact-reviewers.md](references/artifact-reviewers.md)
+and check `git diff <base-branch>...HEAD --name-only`. All Critical findings
+from all agents block merge.
 
 **If any agent returns Critical:** Stop. Do not present merge/PR options.
 ```
