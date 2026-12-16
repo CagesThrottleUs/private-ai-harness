@@ -125,7 +125,7 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 |---|---|---|
 | `review` | Any review; `/review auto` picks reviewers and scopes for a codebase or diff | The right subagents dispatched with exact inputs |
 | `requesting-code-review` | You want your change reviewed | Review agents routed by what changed |
-| `giving-code-review` | Reviewing a PR, someone else's or your own | A concept-level explanation of the change, direct multi-dimension review plus targeted independent subagents sized to the diff and risk, per-file draft PR comments graded blocker→low by dimension, and an approve/request-changes verdict |
+| `giving-code-review` | Reviewing a PR, someone else's or your own | A concept-level explanation of the change, direct multi-dimension review plus targeted independent subagents sized to the diff and risk, per-file draft PR comments stating concrete impact and why (graded blocker→low by dimension), and an approve/request-changes verdict |
 | `receiving-code-review` | Acting on review feedback | Verified fixes, with every sibling occurrence fixed too |
 | `closing-review-loops` | Fixes are done and you are about to re-trigger a reviewer | All findings batched, self-reviewed, pushed once |
 | `pr-review-non-negotiables` | A checklist any review applies | Backward compatibility, migration, performance, reuse, tests, security, and more |

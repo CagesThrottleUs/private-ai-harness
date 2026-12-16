@@ -109,7 +109,12 @@ gh api -X POST "repos/{owner}/{repo}/pulls/<number>/reviews" --input - <<'JSON'
   "event": "REQUEST_CHANGES",
   "body": "<overall summary — omit per-line findings, those go in comments[]>",
   "comments": [
-    { "path": "src/foo.rs", "line": 42, "side": "RIGHT", "body": "**[CRITICAL]** <description>" }
+    {
+      "path": "src/foo.rs",
+      "line": 42,
+      "side": "RIGHT",
+      "body": "**critical · reliability**\n<what breaks and the input that triggers it>\n\n**Impact (user-facing):** <concrete consequence if this ships as-is, and why we're asking for the change>\n**Ask:** <specific, falsifiable fix or test>"
+    }
   ]
 }
 JSON

@@ -1,6 +1,6 @@
 ---
 name: giving-code-review
-description: Use when acting as the reviewer for a pull request via gh — someone else's PR, or your own PR before requesting external review. Distinct from requesting-code-review (asking the harness's reviewer agents to review your own in-progress branch). Determines self vs external review stance, walks every commit, first explains the change Feynman-style (concepts and architecture, not files), decides which dimensions genuinely need clean, independent subagent verification rather than fanning out on every PR size, runs a trust-but-verify pass on claims, then drafts per-file PR comments graded blocker/critical/high/med/low with an approve or request-changes verdict.
+description: Use when acting as the reviewer for a pull request via gh — reviewing someone else's PR, drafting inline PR comments or an approve/request-changes verdict, or self-reviewing your own PR before requesting external review (distinct from requesting-code-review, which dispatches harness reviewers on an in-progress branch).
 ---
 
 # Giving Code Review
@@ -241,22 +241,77 @@ as-is:
    a one-line reason.
 3. **Draft comments, grouped by file** in diff order. Each comment is pinned
    to the line (or `start-end` range) on the PR's head side, as it would
-   appear inline on GitHub, and carries its severity and dimension:
+   appear inline on GitHub, carries its severity and dimension, and follows
+   a required three-part anatomy — **what happens**, **the impact we believe
+   it has (and why we are asking for the change)**, and **the ask**:
 
    ```
    ### path/to/file.ext
 
    **L42** · critical · reliability
-   <the comment, written to the author: what breaks, the input that breaks
-   it, and the ask>
+   `exportInvoicesCsv` interpolates `customerName` and `notes` raw into the
+   CSV row, so `"Acme, Inc."` or a multi-line note splits across columns.
+   **Impact (user-facing):** Finance users opening the export in Excel or
+   Sheets get shifted dollar amounts on every row containing a comma or
+   newline (and leading `=`/`+`/`-`/`@` values can trigger spreadsheet formula
+   execution) — that is why fields need RFC-4180 quoting before merge.
+   **Ask:** Quote fields containing `,`, `"`, `\r`, or `\n` (doubling `"`),
+   neutralize untrusted formula prefixes, and add a test that parses a row
+   with `"Acme, Inc."` and an embedded newline.
 
-   **L88-97** · low · code quality
-   <…>
+   **L22** · med · maintainability
+   `catch (err)` throws `new Error("Failed to export invoices")` without
+   attaching `err` as `cause`.
+   **Impact (developer lifecycle / operations):** Every DB failure on this
+   endpoint will surface in logs as the same generic message with the driver
+   error and stack stripped, forcing on-call engineers to reproduce locally
+   just to tell a timeout from a bad query — which is why we're asking to
+   preserve the error chain now rather than during an incident.
+   **Ask:** Pass `{ cause: err }` to `new Error(...)` and assert `err.cause`
+   in the failure test.
    ```
 
    Findings that don't belong to one line (architecture, missing tests,
    PR-level concerns) go under a final **General** heading with the same
-   severity · dimension tag.
+   severity · dimension tag and the same three-part anatomy (`what happens`,
+   `**Impact (<surface>):**`, `**Ask:**`).
+
+---
+
+## Every comment needs a concrete Impact and "Why"
+
+A comment resolves fast when the author immediately sees *what is at stake*
+and *why the change is worth making*:
+
+- **Name the affected surface explicitly** in `**Impact (<surface>):**` —
+  `user-facing` (wrong output, data loss, broken UX or accessibility, latency),
+  `caller / API contract` (silent break or surprising edge behavior for
+  consumers), `operations / on-call` (blind debugging, alert noise, unsafe
+  rollout/migration), `security`, or `developer lifecycle` (false-green CI,
+  wiped caches or slower local build/test loops, brittle abstractions that trap
+  the next change).
+- **Connect the impact directly to why you are asking — without canned
+  boilerplate:**
+  - When the consequence follows deterministically from the diff, state it
+    plainly (`"Page 1 starts at offset 50, skipping the 50 newest events —
+    which is why..."`).
+  - When the consequence depends on runtime, caller, or workflow context not
+    visible in the diff, state the premise you believe holds (`"Assuming this
+    runs on developer machines with local data, --accept-data-loss will..."`),
+    giving the author the exact assumption to confirm or refute in one reply
+    instead of debating the ask in the abstract.
+  - Vary phrasing naturally across comments; do not paste the same opener on
+    every finding.
+- **Restating code mechanics is not an impact.** "`err` isn't passed to
+  `cause`, so the original error is lost" repeats the diff; the impact is the
+  downstream consequence (on-call cannot distinguish a timeout from a bad query
+  in production logs).
+- **Keep real developer-lifecycle findings under pressure; drop pure style
+  nits.** Do not self-censor real build-speed, CI-signal, debugging, or
+  accessibility impacts just because a release is close — grade them honestly
+  (`high`/`med`/`low`) and let the concrete `**Impact (...):**` justify them.
+  Conversely, if the only honest `Impact` is personal taste ("I'd write or name
+  this differently"), drop the comment before drafting it.
 
 ---
 
@@ -266,7 +321,8 @@ as-is:
   exists.
 - Write asks as falsifiable test cases the author can act on today ("cover
   the limit-plus-one and malformed-override cases"), not "add more tests."
-- Specific and respectful — no unexplained "just do X."
+- Specific and respectful — pair every ask with its concrete impact and why,
+  never an unexplained "just do X."
 
 ---
 
@@ -274,6 +330,8 @@ as-is:
 
 Use `github-workflows`'s Review section for the mechanics: confirm identity,
 post inline comments pinned to `file:line` via `gh api .../reviews` in one
-atomic review, pick the right `event`, fall back to `gh pr comment` if the
-API call fails. Do not auto-post — show findings to the user first and
-confirm Approve / Request changes / Comment-only.
+atomic review (preserving the full three-part body — mechanism,
+`**Impact (<surface>):**`, and `**Ask:**` — inside each `comments[].body`),
+pick the right `event`, fall back to `gh pr comment` if the API call fails. Do
+not auto-post — show findings to the user first and confirm Approve / Request
+changes / Comment-only.

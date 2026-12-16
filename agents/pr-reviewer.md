@@ -299,60 +299,60 @@ Flag any `@spec_id` that doesn't match a real spec file as a **Critical** issue 
 ## 1. Code Quality
 
 ### Critical
-- `file:line` — [issue] — [fix]
+- `file:line` — [issue] — **Impact ([surface]):** [concrete user-facing, caller, operational, or developer-lifecycle consequence — why we're asking] — **Ask:** [fix]
 
 ### Important
-- `file:line` — [issue] — [fix]
+- `file:line` — [issue] — **Impact ([surface]):** [concrete consequence — why we're asking] — **Ask:** [fix]
 
 ### Minor
-- `file:line` — [issue] — [fix]
+- `file:line` — [issue] — **Impact ([surface]):** [concrete consequence — why we're asking] — **Ask:** [fix]
 
 ---
 
 ## 2. Wiki / Documentation
 
 ### Missing or Stale
-- `file:line` — [what's missing] — [what to add/update]
+- `file:line` — [what's missing] — **Impact (developer lifecycle / caller):** [who gets misled or blocked, and why we're asking] — **Ask:** [what to add/update]
 
 ### Docstring Gaps
-- `file:line` — [missing field] — [required content]
+- `file:line` — [missing field] — **Impact (developer lifecycle / caller):** [contract ambiguity introduced] — **Ask:** [required content]
 
 ---
 
 ## 3. Security
 
 ### Critical
-- `file:line` — [vulnerability] — [remediation]
+- `file:line` — [vulnerability] — **Impact (security / user-facing):** [exploit consequence — why we're asking] — **Ask:** [remediation]
 
 ### Important
-- `file:line` — [risk] — [remediation]
+- `file:line` — [risk] — **Impact (security):** [concrete exposure — why we're asking] — **Ask:** [remediation]
 
 ---
 
 ## 4. Reliability
 
 ### Critical
-- `file:line` — [issue] — [fix]
+- `file:line` — [issue] — **Impact (user-facing / operations):** [runtime or on-call consequence — why we're asking] — **Ask:** [fix]
 
 ### Important
-- `file:line` — [issue] — [fix]
+- `file:line` — [issue] — **Impact (user-facing / operations):** [concrete consequence — why we're asking] — **Ask:** [fix]
 
 ---
 
 ## 5. Performance
 
 ### High Impact
-- `file:line` — [bottleneck] — [fix]
+- `file:line` — [bottleneck] — **Impact (user-facing / operations / developer lifecycle):** [latency, resource, or build-loop consequence — why we're asking] — **Ask:** [fix]
 
 ---
 
 ## 6. AI-Authored-Code Risk
 
 ### Critical
-- `file:line` — [hallucinated API / missing authz / hardcoded secret / wrong contract] — [fix]
+- `file:line` — [hallucinated API / missing authz / hardcoded secret / wrong contract] — **Impact ([surface]):** [concrete consequence — why we're asking] — **Ask:** [fix]
 
 ### Important
-- `file:line` — [happy-path-only / confident-but-wrong / scope inflation] — [fix]
+- `file:line` — [happy-path-only / confident-but-wrong / scope inflation] — **Impact ([surface]):** [concrete consequence — why we're asking] — **Ask:** [fix]
 
 ---
 
@@ -457,6 +457,7 @@ If the artifact is clean, say so. Do not add phantom warnings to seem thorough.
 **DO:**
 - Scope findings to changed lines only (don't audit the whole codebase)
 - Cite exact `file:line` for every finding
+- State concrete **Impact (`<surface>`)** and **why** we are asking for the change on every finding — naming the real user-facing, caller/API, operational/on-call, security, or developer-lifecycle consequence rather than restating the code mechanics; drop pure style preferences that carry no real impact
 - Give a clear merge verdict
 - Flag missing `@spec_id` or `@req_id` on every new public symbol
 - Flag missing `@spec_id` or `@validates_req` on every new test function

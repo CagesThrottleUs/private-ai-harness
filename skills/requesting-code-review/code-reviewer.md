@@ -91,9 +91,9 @@ Task tool (general-purpose):
 
     For each issue:
     - File:line reference
-    - What's wrong
-    - Why it matters
-    - How to fix (if not obvious)
+    - What's wrong (and the input/condition that triggers it)
+    - **Impact (<surface>):** what we believe breaks or degrades for users, callers, operations, or the developer lifecycle — and why we're asking for this change (drop the comment if the only impact is personal style)
+    - **Ask:** specific, falsifiable fix or test case
 
     ### Recommendations
     [Improvements for code quality, architecture, or process]
