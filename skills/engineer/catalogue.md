@@ -100,7 +100,7 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | `executing-plans` | Running a plan in this session with checkpoints | Tasks done in order, verified as you go |
 | `subagent-driven-development` | Running a plan with a fresh subagent per task | Implemented, reviewed tasks with a progress ledger |
 | `dispatching-parallel-agents` | Two or more independent tasks | Concurrent subagents with clean hand-offs |
-| `using-git-worktrees` | Isolated work without stashing | A worktree on a new branch with a clean test baseline |
+| `git-worktrees` | Creating a sibling worktree, delta-seeding its env via CoW/shared caches, syncing `main` or a branch, or cleaning up by PR status | A sibling `../<repo>-<slug>` workspace, synced components/builds, or donor-safe PR cleanup |
 | `test-driven-development` | Implementing any feature or fix | Red, green, refactor: each test seen failing before the code |
 | `refactoring` | Code works but has the wrong shape | Behavior-preserving moves, one per micro-commit, tests green after each |
 | `code-documentation` | Writing or changing a public construct | Full docs with requirement traceability |
@@ -137,7 +137,6 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 |---|---|---|
 | `commit-discipline` | Writing a commit message | A Conventional Commit with a WHY body |
 | `pr-creator` | Opening a pull request | A drafted and opened PR |
-| `finishing-a-development-branch` | Work on a branch is done | Docs check, tests, review, then merge, PR, or keep |
 | `github-workflows` | GitHub Actions or PR automation | Workflow patterns |
 | `ci-pipeline-setup` | A project or branch has no CI | A pipeline spec and config for the detected platform |
 | `deployment-workflow` | Preparing a change for production | Strategy, migration checklist, rollback, smoke tests, runbook, release notes |

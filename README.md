@@ -38,7 +38,6 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `dispatching-parallel-agents` | `/dispatching-parallel-agents` | Parallel agent patterns for independent tasks |
 | `domain-overlay` | `/domain-overlay` | Pattern for a precedence+ordering layer over overlapping externally-installed global skills in one tech domain; `/engineer` consults the matching `<domain>-advisor` first |
 | `executing-plans` | `/executing-plans` | Structured plan execution with checkpoints |
-| `finishing-a-development-branch` | `/finishing-a-development-branch` | Pre-merge checklist |
 | `ci-pipeline-setup` | `/ci-pipeline-setup` | After worktree creation — platform-agnostic pipeline spec + config for GitHub Actions/GitLab CI/Jenkins/CircleCI/Azure DevOps/Bitbucket |
 | `deployment-workflow` | `/deployment-workflow` | Before PR deployment-ready — deployment strategy, zero-downtime migration checklist, rollback procedure, smoke tests, release notes |
 | `api-contract-first` | `/api-contract-first` | Before any handler/gRPC implementation — OpenAPI 3.1 or .proto spec, Spectral linting, Prism mock server, CI lint job; hard gate before handler code |
@@ -82,7 +81,7 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `teacher` | `/teacher` | Learning track, separate from build work, that checks and deepens your own understanding — evidence-maps actual vs. ideal solution (cited, no hand-waving), Socratic-questions the drift without ever stating the fix, assigns near/far transfer exercises, grades on return, logs for spaced re-quizzing |
 | `engineer` | `/engineer` | Front door to the tool catalogue — browse it, run a named skill or subagent, or describe a problem and get the fewest fitting tools with a reason each; does only what was asked and suggests next tools instead of chaining |
 | `test-driven-development` | `/test-driven-development` | Red-green-refactor TDD loop |
-| `using-git-worktrees` | `/using-git-worktrees` | Parallel branches without stash churn |
+| `git-worktrees` | `/git-worktrees` | Sibling worktree lifecycle (`../<repo>-<slug>`): CoW/cache delta-seeding without mutating `main`, repo-convention commit + build sync, and PR-status donor-safe cleanup |
 | `using-superpowers` | `/using-superpowers` | Leverage MCP tools effectively |
 | `verification-before-completion` | `/verification-before-completion` | Verify before marking done |
 | `visual-pdf-artifacts` | `/visual-pdf-artifacts` | Human-facing specs, architecture reviews, plans, work summaries, comprehension maps, and Feynman explanations as self-contained, closed-loop 16:9 presentation PDFs paired with editable HTML + vector SVG — dynamic per-deck art direction (`impeccable`, `taste-skill`, `emil-design-eng`), intentional 2D canvas density, explicit rationale/assumptions/open decisions, verified by Chrome DOM/SVG/geometry/density/closure gate, Ghostscript visual inspection, and CTM-aware Acrobat comment iteration loop |
