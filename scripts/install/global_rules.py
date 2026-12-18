@@ -8,6 +8,10 @@ Claude Code @-imports the same SKILL.md from ~/.claude/CLAUDE.md instead.
 from pathlib import Path
 
 ALWAYS_ON = (
+    (
+        "first-principles",
+        "First-principles reasoning, technical Feynman & confirmation gate",
+    ),
     ("research-hygiene", "Research hygiene (no search smuggling)"),
 )
 

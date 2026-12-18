@@ -49,7 +49,7 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `observability-standards` | `/observability-standards` | After first API endpoint — OTel structured logging, golden signal metrics, SLO doc, alert rules, per-alert runbooks |
 | `github-workflows` | `/github-workflows` | GH Actions and PR workflow patterns |
 | `high-level-design` | `/high-level-design` | After spec-quality-gate — C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs |
-| `karpathy` | `/karpathy` | Anti-LLM-coding-pitfall guidelines |
+| `first-principles` | always on | Universal reasoning & meta-learning rules: constraints + breaking counterfactuals before verdicts, derived vs contingent live grounding, zero-analogy causal Feynman models, and no execution before confirmation (`ponytail` for code); embedded in every host's global guidance |
 | `research-hygiene` | always on | Anti-search-smuggling rules: no guessed values in search queries, sample before concluding, report every query; embedded in every host's global guidance |
 | `pr-creator` | `/pr-creator` | Draft and open PRs with compliant messages |
 | `pr-review-non-negotiables` | reference only | Global tool-agnostic review checklist (backward compat, migration, perf, reuse, testing, security, why/ROI, UX, determinism, over/underengineering, compatibility matrix); referenced from user-global CLAUDE.md so it applies to every reviewer in every repo |
@@ -378,7 +378,6 @@ Check them periodically with `gh` and sync if they've changed:
 |-------|----------|---------------|
 | `skills/caveman/SKILL.md` | [emilkowalski/skill](https://github.com/emilkowalski/skill) | `gh repo view emilkowalski/skill` |
 | `skills/using-superpowers/SKILL.md` | [obra/superpowers](https://github.com/obra/superpowers) — reviewed against v7.1.0 | `gh api repos/obra/superpowers/tags --jq '.[0].name'` |
-| `skills/karpathy/SKILL.md` | [Karpathy guidelines](https://x.com/karpathy/status/2015883857489522876) | manual review |
 
 ### Install every detected host
 
@@ -399,7 +398,7 @@ This script installs (in order):
 9. **FFmpeg** — `brew install ffmpeg` and `brew install ffmpeg-full`
 10. **This repo for Claude Code** — registers the harness as a local marketplace and installs it at user scope
 11. **This repo for Codex** — registers the same local marketplace, installs the native Codex plugin, generates custom-agent TOML adapters, and synchronizes global Codex guidance
-12. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import), Karpathy, and research-hygiene blocks
+12. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import and retired Karpathy block), first-principles, and research-hygiene blocks
 13. **commit-msg hook** — symlinks `scripts/commit-msg.sh` into `.git/hooks/commit-msg`
 14. **Android team skills** — Kotlin/Compose/KMP pack (chrisbanes, skydoves testing + performance, rcosteira79, new-silvermoon, aldefy, hamen, Meet-Miyani, Drjacky, ceorkm, baoyu); overlapping on purpose — the `android-advisor` overlay resolves which wins per sub-task
 15. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
@@ -506,7 +505,7 @@ verified against the actual CLIs rather than assumed:
 - **Ponytail** — Copilot CLI has the same plugin-marketplace mechanism as Claude/Codex (`copilot plugin marketplace add`/`copilot plugin install`), so `DietrichGebert/ponytail` installs the same way
 - **Context Mode** — [`mksglu/context-mode`](https://github.com/mksglu/context-mode) via `npm install -g context-mode` and `context-mode setup --yes --agents copilot-cli` (registers the MCP server, writes `$COPILOT_HOME/hooks/context-mode.json`, and installs `/ctx-doctor`, `/ctx-stats`, `/ctx-upgrade` skills; requires Node.js ≥ 24.15.0)
 - **HUD status line** — points `statusLine` in `~/.copilot/settings.json` at the harness [HUD](#hud-status-line), then removes `griches/copilot-hud`. While any Copilot CLI process runs it only disables that plugin (deleting it would break open sessions' hooks); re-run with no session open to remove it.
-- **Always-on rules** — the global instructions block embeds `skills/research-hygiene/SKILL.md` (rendered by `scripts/install/global_rules.py`); Codex and opencode embed the same text in their `AGENTS.md` blocks. Edit the skill, then rerun the installers.
+- **Always-on rules** — the global instructions block embeds `skills/first-principles/SKILL.md` and `skills/research-hygiene/SKILL.md` (rendered by `scripts/install/global_rules.py`); Codex and opencode embed the same text in their `AGENTS.md` blocks. Edit the skills, then rerun the installers.
 - **Autopilot default** — sets `defaultMode` to `autopilot` in `~/.copilot/settings.json` (or `$COPILOT_HOME/settings.json`), preserving all other user settings. New interactive sessions start in autopilot; resumed and non-interactive sessions retain their own modes.
 - **Cleanup from older installs** — removes the senior-dialogue consent hooks from `~/.copilot/hooks/private-ai-harness.json` and links in `~/.copilot/skills/` that point at deleted harness skills.
 - **Cache keepalive extension** — nothing to install: the plugin ships `extensions/private-ai-harness-keepalive/`, which Copilot loads live with the plugin (see [Copilot cache keepalive](#copilot-cache-keepalive)).

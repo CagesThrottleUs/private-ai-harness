@@ -324,23 +324,43 @@ PYEOF
 ok "engineering catalogue block synchronized in $GLOBAL_CLAUDE_MD"
 echo ""
 
-# ── 14. Karpathy guidelines + research hygiene — global CLAUDE.md ───────────
-echo "14. Karpathy guidelines + research hygiene (global CLAUDE.md)"
+# ── 14. Always-on rules (first-principles + research-hygiene) — global CLAUDE.md
+echo "14. Always-on rules: first-principles + research-hygiene (global CLAUDE.md)"
 
-KARPATHY_MARKER="## Karpathy Guidelines"
+# karpathy was retired in favour of ponytail + first-principles; strip the old
+# exact block on re-run so ~/.claude/CLAUDE.md never @-imports a deleted skill.
+python3 - "$GLOBAL_CLAUDE_MD" <<'PYEOF'
+import re
+import sys
+from pathlib import Path
 
-if grep -q "$KARPATHY_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
-  ok "karpathy block already present in $GLOBAL_CLAUDE_MD"
+path = Path(sys.argv[1])
+if path.exists():
+    text = path.read_text(encoding="utf-8")
+    old_block = re.compile(
+        r"\n*^## Karpathy Guidelines\n(?:(?!## )[^\n]*\n)*?@[^\n]*/skills/karpathy/SKILL\.md[^\n]*(?:\n|$)",
+        re.MULTILINE,
+    )
+    updated, n = old_block.subn("\n", text)
+    if n:
+        path.write_text(updated, encoding="utf-8")
+        print("    removed retired karpathy block from", path)
+PYEOF
+
+FIRST_PRINCIPLES_MARKER="## First-Principles Reasoning"
+
+if grep -q "$FIRST_PRINCIPLES_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
+  ok "first-principles block already present in $GLOBAL_CLAUDE_MD"
 else
   cat >> "$GLOBAL_CLAUDE_MD" <<EOF
 
-## Karpathy Guidelines
+## First-Principles Reasoning
 
-**ALWAYS apply when writing or reviewing code.**
+**ALWAYS apply across reasoning, debate, explanations, and execution.**
 
-@$REPO_ROOT/skills/karpathy/SKILL.md
+@$REPO_ROOT/skills/first-principles/SKILL.md
 EOF
-  ok "karpathy block added to $GLOBAL_CLAUDE_MD"
+  ok "first-principles block added to $GLOBAL_CLAUDE_MD"
 fi
 
 # Always-on, not relevance-triggered: an agent that smuggles its guess into a

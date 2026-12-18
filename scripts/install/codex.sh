@@ -99,7 +99,7 @@ block = f"""{start}
 ## Private AI Harness
 
 - `private-ai-harness:engineer` is the front door: it shows the catalogue of every skill and subagent, runs a named tool, or picks tools for a request. Nothing chains on its own; when a tool works best after another, explain why and ask.
-- Apply `private-ai-harness:karpathy` and `private-ai-harness:commit-discipline` when writing code or commit messages.
+- Apply `ponytail` when writing or refactoring code and `private-ai-harness:commit-discipline` when writing commit messages.
 - Use the `private-ai-harness-<agent-name>` Codex custom agents when a harness skill requests a named reviewer.
 - Read `private-ai-harness:using-superpowers` for Codex tool and subagent mappings when a skill uses Claude-oriented tool names.
 
