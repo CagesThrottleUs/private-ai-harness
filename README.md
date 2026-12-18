@@ -41,9 +41,6 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `ci-pipeline-setup` | `/ci-pipeline-setup` | After worktree creation — platform-agnostic pipeline spec + config for GitHub Actions/GitLab CI/Jenkins/CircleCI/Azure DevOps/Bitbucket |
 | `deployment-workflow` | `/deployment-workflow` | Before PR deployment-ready — deployment strategy, zero-downtime migration checklist, rollback procedure, smoke tests, release notes |
 | `api-contract-first` | `/api-contract-first` | Before any handler/gRPC implementation — OpenAPI 3.1 or .proto spec, Spectral linting, Prism mock server, CI lint job; hard gate before handler code |
-| `e2e-testing` | `/e2e-testing` | Before finishing a user-facing feature — Playwright POM + auth fixtures + semantic locators + CI post-deploy E2E job against staging |
-| `load-testing` | `/load-testing` | Before finishing a feature with NFR targets — k6 smoke/load/stress/spike/soak scripts with thresholds tied to spec NFRs, CI performance job |
-| `integration-testing` | `/integration-testing` | During TDD GREEN for components with external I/O — Testcontainers (real DB/queue/cache), transaction rollback isolation, factory pattern, Pact contract tests |
 | `property-based-testing` | `/property-based-testing` | During TDD's white-box pass for invariant-bearing functions (round-trip, idempotence, algebraic law) — generates Hypothesis/fast-check/jqwik/proptest tests instead of hand-picked examples |
 | `formal-verification` | `/formal-verification` | Risk-gated critical-core proof (crypto, auth/authz, money, consensus, `unsafe`) in a language with a verifier — full-deductive (Rust/Verus, Dafny, Ada/SPARK, C/Frama-C, Java/OpenJML) or bounded (C++/CBMC·ESBMC); escalates a property-based invariant to a machine-checked contract, web-confirms the toolchain, falls back to `property-based-testing` when no verifier exists; runs `formal-verification-reviewer` |
 | `observability-standards` | `/observability-standards` | After first API endpoint — OTel structured logging, golden signal metrics, SLO doc, alert rules, per-alert runbooks |
@@ -63,14 +60,10 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `feature-flags` | `/feature-flags` | For gradual rollout/A/B test/kill switch — OpenFeature SDK, naming conventions, flag registry, CI hygiene |
 | `infrastructure-as-code` | `/infrastructure-as-code` | When feature needs new infrastructure — Terraform/Pulumi with pinned versions, remote state, environment separation, tfsec CI |
 | `database-erd` | `/database-erd` | During HLD or writing-plans for DB changes — Mermaid erDiagram with entities, FKs, cardinality, index strategy |
-| `visual-regression` | `/visual-regression` | For UI features — Playwright toHaveScreenshot(), animations disabled, baselines in git, pinned Docker CI |
-| `chaos-engineering` | `/chaos-engineering` | For resilience NFR services — k6 fault injection, Toxiproxy network faults, steady state hypothesis, CI chaos job |
-| `deterministic-simulation-testing` | `/deterministic-simulation-testing` | For concurrent/distributed components — seeded, replayable fault injection (TigerBeetle VOPR / FoundationDB style) so a failing multi-fault interleaving reproduces exactly from its seed |
 | `incident-response` | `/incident-response` | For production services — severity matrix, IC role, postmortem template (Google SRE standard), MTTD/MTTR targets |
 | `delivery-metrics` | `/delivery-metrics` | Score the harness's own delivery — DORA four keys + reliability and Flow Framework flow efficiency, derived from manifest phase timestamps + cost-ledger; never fabricates failure-dependent keys; runs `delivery-metrics-reviewer` |
 | `onboarding-guide` | `/onboarding-guide` | On first production release — synthesizes HLD, ADRs, OpenAPI, SLOs into wiki/ONBOARDING.md with 8 required sections |
 | `outcome-review` | `/outcome-review` | After ship (and at HEART-aligned checkpoints) — measures north-star + input metrics vs target with cited sources, renders persevere/iterate/kill, feeds the portfolio; rejects fabricated numbers; closes the measurement loop |
-| `dast-testing` | `/dast-testing` | DAST for externally-facing services — ZAP baseline (PRs), API scan (staging), Nuclei, SARIF to Security tab, fails on HIGH |
 | `api-versioning` | `/api-versioning` | For externally-facing APIs — versioning strategy ADR, breaking change policy, Sunset headers, migration guide template, CI oasdiff breaking change detection |
 | `sequence-diagram` | `/sequence-diagram` | During HLD §5 or writing-plans for 3+ component flows — Mermaid sequenceDiagram with auth, error paths, sync/async, retry; runs `sequence-diagram-reviewer` |
 | `portfolio-management` | `/portfolio-management` | Layer above one epic — SAFe Portfolio Kanban, WSJF ranking, WIP limits (Little's Law), cross-epic dependency DAG, OKR linkage; proposes the next epic to start; runs `portfolio-reviewer` |
@@ -102,7 +95,7 @@ reviewer prompts do not drift between hosts.
 | `pr-reviewer` | PR review across code, security, design, completeness, fix-commit regression-test presence, and the global non-negotiables gate |
 | `security-reviewer` | Threat modeling, attack surface, auth/authz chains |
 | `spec-impl-reviewer` | Verify implementation satisfies each REQ statement |
-| `test-quality-reviewer` | Verify tests (incl. property-based) are meaningful, not just annotated |
+| `test-quality-reviewer` | Two-sided test quality & CI-economics gate across unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, simulation/chaos, E2E/visual/a11y, and perf tests |
 | `formal-verification-reviewer` | Verify a proof discharges against the live toolchain, no obligation is silently skipped, bounded results don't overclaim, and the specification proven is the correct one |
 | `full-project-reviewer` | Holistic audit across quality, security, reliability, performance |
 | `language-expert-reviewer` | Language-veteran review: type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety — C++/Rust/Python/TS/Go/Java |
@@ -114,22 +107,15 @@ reviewer prompts do not drift between hosts.
 | `ci-reviewer` | CI/CD pipeline quality gate — stage completeness, fail-fast ordering, coverage gate, mutation-testing gate, security hygiene, artifact immutability, DORA readiness. Platform-agnostic. |
 | `observability-reviewer` | Observability quality gate — OTel logging compliance, golden signal coverage, SLO quality, alert design, runbook completeness, distributed tracing, SLO-to-alert alignment |
 | `deployment-reviewer` | Deployment quality gate — rollback procedure, DB migration safety (expand-contract), smoke test coverage, deployment runbook, release notes, strategy-migration alignment |
-| `integration-test-reviewer` | Integration test quality gate — no mocks at boundary, test isolation, factory pattern, Testcontainers config, spec AC coverage, contract tests, CI wiring |
 | `api-contract-reviewer` | API contract quality gate — completeness, error taxonomy, security, breaking changes, schema quality (money-as-float Critical), REQ coverage, naming conventions |
-| `e2e-reviewer` | E2E test quality gate — critical journey coverage, semantic selectors, no hardcoded waits, test independence, POM, auth fixtures, CI integration |
-| `load-test-reviewer` | Load test quality gate — NFR-aligned thresholds, smoke test, realistic traffic, test type coverage (soak for availability NFRs), CI against staging |
 | `feature-flag-reviewer` | **Sonnet** — Flag gate: naming conventions, registry completeness, CI expired-flag block, safe defaults, cleanup queue |
 | `iac-reviewer` | **Sonnet** — IaC gate: versions pinned, remote state+locking, sensitive vars, env separation, tfsec/checkov scan, no secrets in code |
 | `service-scaffolding-reviewer` | **Sonnet** — Scaffold completeness gate: CI, observability, contract stub, tests, runbook, resource limits (not unbounded), catalog entry with owner, scorecard all present |
 | `database-erd-reviewer` | **Sonnet** — ERD gate: PKs present, FKs valid, crow's foot cardinality, no money-as-float, index strategy, design decisions |
-| `visual-regression-reviewer` | **Sonnet** — VRT gate: screenshots on critical pages, animations off, baselines committed, dynamic content masked, pinned Docker CI |
-| `chaos-reviewer` | **Sonnet** — Chaos + deterministic-simulation test gate: steady state/hypothesis, scenarios match HLD, thresholds allow degradation, abort criteria, CI on staging, seed reproducibility |
 | `incident-response-reviewer` | **Sonnet** — IR docs gate: severity matrix, IC role, 7-section postmortem, MTTD/MTTR, communication templates |
 | `production-readiness-reviewer` | PRR gate — SRE Launch Coordination Checklist seven dimensions; accepts a readiness claim only when evidenced (tested rollback, sourced SLO, verified dependency, exercised runbook), not when plausibly written; flags AI-plausible-but-unverified readiness |
 | `onboarding-reviewer` | Onboarding guide gate — 8 required sections, executable dev setup, C4 diagram, ADRs, contribution path, actionable ops section |
 | `outcome-review-reviewer` | Post-launch outcome gate — every metric measured against a re-runnable source (fabricated = Critical), no premature failure before HEART horizon, decision follows evidence |
-| `dast-reviewer` | **Sonnet** — DAST config gate: ZAP baseline on PRs, API scan on staging, HIGH fails CI, SARIF uploaded, auth configured |
-| `accessibility-reviewer` | **Sonnet** — Accessibility gate: axe-playwright on critical pages, WCAG 2.1/2.2 AA tags, violations fail CI, exclusions documented |
 | `linter-reviewer` | **Sonnet** — Linter gate validator: language detection, correct 2025 tool (Ruff/Biome/golangci-lint/Clippy), zero output, type checker, no new suppressions |
 | `delivery-metrics-reviewer` | **Sonnet** — Delivery-metrics honesty gate: DORA bands match 2024 clusters, no fabricated failure-dependent key, flow efficiency formula-correct or withheld, every key cites its source, no delivery metric sold as a business outcome |
 | `test-scenario-reviewer` | Pre-code test-scenario gate — REQ→TC traceability, honest kills, level fit, MC/DC on Critical-tier logic, determinism, C/C++ and web hazards; use before writing tests or code for a spec |

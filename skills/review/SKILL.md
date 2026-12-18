@@ -62,7 +62,7 @@ the spawned agent's instructions.
 |-------|-------|-------------|
 | `pr-reviewer` | PR diff | Every PR before merge. 5 dimensions + traceability. Blocks on missing spec. |
 | `spec-impl-reviewer` | PR diff vs spec | Verify implementation satisfies acceptance criteria — not just annotated |
-| `test-quality-reviewer` | PR diff (test files) | Tests added/modified — checks meaningful assertions, TC coverage, mutation resistance |
+| `test-quality-reviewer` | PR diff & tests in scope | Any tests added/modified (unit, regression, pinning/snapshot, property/metamorphic, integration/contract, simulation/chaos, E2E/visual/a11y, perf) — RIPR bug falsification + CI cost cuts |
 | `security-reviewer` | PR diff | Any PR touching auth, input, data access, external comms, config |
 | `full-project-reviewer` | Entire codebase | Before releases, after major milestones, holistic audit |
 | `language-expert-reviewer` | PR diff or full | Type system, UB, ownership, idioms, concurrency, error handling — 10 dimensions |
@@ -74,27 +74,20 @@ the spawned agent's instructions.
 | `hld-reviewer` | HLD document | When HLD is written or updated |
 | `observability-reviewer` | Observability artifacts | When observability is set up or updated |
 | `deployment-reviewer` | Deployment artifacts | When deployment artifacts are created |
-| `integration-test-reviewer` | Integration test files | When integration tests are written |
 | `api-contract-reviewer` | API spec | When API spec is written or updated |
-| `e2e-reviewer` | E2E test files | When E2E tests are written |
 | `feature-flag-reviewer` | Flag registry | When feature flags are added or changed |
 | `iac-reviewer` | `infra/` | When IaC is added or changed |
 | `database-erd-reviewer` | ERD files | When ERD is written or updated |
-| `visual-regression-reviewer` | Visual test files | When visual regression tests are written |
-| `chaos-reviewer` | Chaos test files | When chaos tests are written |
 | `formal-verification-reviewer` | Proof verdict and source | Proof obligations, correct specification, bounded vs unbounded claims |
 | `incident-response-reviewer` | IR docs | When IR docs are created/updated |
 | `production-readiness-reviewer` | Production readiness report | Evidence for service levels, capacity, rollback, operations, testing and security |
 | `onboarding-reviewer` | `wiki/ONBOARDING.md` | When onboarding guide is written or updated |
 | `outcome-review-reviewer` | Outcome report and business context | Measured business outcomes, timing, evidence, launch decision |
-| `dast-reviewer` | CI config / ZAP files | When DAST is configured |
 | `linter-reviewer` | Changed files and lint output | Language-specific lint/type-check gate, suppressions |
 | `delivery-metrics-reviewer` | Delivery report and ledger | DORA/Flow calculations, source evidence, metric honesty |
 | `service-scaffolding-reviewer` | New service scaffold | CI, observability, contract, limits, catalog, scorecard completeness |
-| `accessibility-reviewer` | E2E test files | When UI feature ships |
 | `api-versioning-reviewer` | Versioning artifacts | When versioning strategy is defined |
 | `sequence-diagram-reviewer` | Sequence diagrams | When sequence diagrams are written |
-| `load-test-reviewer` | Performance test scripts | When load tests are written |
 | `test-scenario-reviewer` | Test-scenario matrix and spec | Before any test code — REQ→TC traceability, honest kills, level fit, MC/DC, determinism |
 
 ---
@@ -142,7 +135,7 @@ For artifact reviews, auto-detect paths per footnotes below.
 |---------|-------|----------------|
 | `/review pr` | pr-reviewer | DESCRIPTION, BASE_SHA, HEAD_SHA, REQUIREMENTS |
 | `/review spec` | spec-impl-reviewer | SPEC_PATH, BASE_SHA, HEAD_SHA |
-| `/review tests` | test-quality-reviewer | SPEC_PATH, BASE_SHA, HEAD_SHA |
+| `/review tests` | test-quality-reviewer | BASE_SHA, HEAD_SHA (+ optional CONTEXT, AFFECTED_TESTS) |
 | `/review security`¹ | security-reviewer | DESCRIPTION, BASE_SHA, HEAD_SHA, SPEC_PATH |
 | `/review full` | full-project-reviewer | (no SHA inputs — whole codebase) |
 | `/review lang`² | language-expert-reviewer | LANGUAGE, STANDARD, SCOPE, BASE_SHA, HEAD_SHA |
@@ -150,21 +143,14 @@ For artifact reviews, auto-detect paths per footnotes below.
 | `/review hld` | hld-reviewer | HLD_PATH⁵, SPEC_PATH |
 | `/review observability` | observability-reviewer | SLO_PATH⁶, ALERTS_PATH⁷, RUNBOOK_DIR⁸, SPEC_PATH |
 | `/review deployment` | deployment-reviewer | ROLLBACK_PATH⁹, SMOKE_TEST_PATH⁹, RUNBOOK_PATH⁹, MIGRATION_CHECKLIST_PATH⁹, SPEC_PATH |
-| `/review integration` | integration-test-reviewer | TEST_FILES¹⁰, SPEC_PATH |
 | `/review api` | api-contract-reviewer | SPEC_PATH¹¹, PROTOCOL¹², SPEC_SOURCE_PATH, HLD_PATH |
-| `/review e2e` | e2e-reviewer | TEST_FILES¹³, SPEC_PATH |
 | `/review flags` | feature-flag-reviewer | REGISTRY_PATH¹⁴ |
 | `/review iac` | iac-reviewer | IAC_DIR=infra/, TOOL |
 | `/review schema` | database-erd-reviewer | ERD_PATH¹⁵, SPEC_PATH |
-| `/review visual` | visual-regression-reviewer | TEST_FILES¹⁶, SNAPSHOT_DIR |
-| `/review chaos` | chaos-reviewer | TEST_FILES¹⁷, HLD_PATH, SPEC_PATH |
 | `/review incident` | incident-response-reviewer | PROCESS_PATH¹⁸, POSTMORTEM_PATH |
 | `/review onboarding` | onboarding-reviewer | ONBOARDING_PATH=wiki/ONBOARDING.md |
-| `/review dast` | dast-reviewer | CI_CONFIG_PATH, OPENAPI_PATH |
-| `/review accessibility` | accessibility-reviewer | TEST_FILES¹³, SPEC_PATH |
 | `/review versioning` | api-versioning-reviewer | ADR_PATH, POLICY_PATH |
 | `/review sequence` | sequence-diagram-reviewer | DIAGRAM_PATH¹⁹, HLD_PATH, SPEC_PATH |
-| `/review performance` | load-test-reviewer | SCRIPT_PATH²⁰, SPEC_PATH, SLO_PATH |
 
 **Auto-detect footnotes:**
 
@@ -177,17 +163,12 @@ For artifact reviews, auto-detect paths per footnotes below.
 ⁷ `wiki/guides/alerts.md`
 ⁸ `wiki/guides/runbooks/`
 ⁹ Check `.ai/*/deployment/` for `*rollback*.md`, `*smoke*.md`, `*runbook*.md`, `*migration*.md`. Omit MIGRATION_CHECKLIST_PATH if no DB changes.
-¹⁰ Auto-detect: `tests/integration/**`, `test/integration/**`, `**/*_integration_test*`.
 ¹¹ Check `api/openapi.yaml`, `api/*.yaml`, `proto/**/*.proto`.
 ¹² Auto-detect: `.yaml`/`.json` → `rest`, `.proto` → `grpc`.
-¹³ Auto-detect: `tests/e2e/**/*.spec.ts`, `e2e/**/*.spec.*`.
 ¹⁴ `wiki/guides/feature-flag-registry.md`
 ¹⁵ Check `.ai/*/lld/` for `*schema*.md`.
-¹⁶ `tests/visual/`
-¹⁷ `tests/chaos/`
 ¹⁸ `wiki/guides/incident-response.md`
 ¹⁹ Check `.ai/*/lld/` for `*sequences*.md`.
-²⁰ Check `tests/performance/` for `*.js`, `*.py` (Locust), `*.scala` (Gatling).
 
 ### Step 2.5 — `/review auto` (inventory, select, dispatch)
 
@@ -220,9 +201,7 @@ specified. It does not change `/review all` or the individual commands.
    the full inventory **before** dispatch. Dispatch the selected agents with
    their original instructions and required inputs; pass `REPORT_FILE` where
    supported and run independent reviews in parallel. Never feed an agent
-   unrelated files or broaden its documented remit. `dast-reviewer` reviews
-   scan configuration, not the running application; live DAST belongs to
-   `dast-testing` and requires an actual scan target.
+   unrelated files or broaden its documented remit.
 4. Aggregate verdicts with cited findings, list skipped reviewers and
    missing prerequisites, and distinguish *not reviewed* from *passed*.
    If none apply, report that explicitly rather than claiming merge readiness.

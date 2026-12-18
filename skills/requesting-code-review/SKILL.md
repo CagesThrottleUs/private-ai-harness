@@ -59,7 +59,7 @@ static analysis) but do not replace the human gate on high-blast-radius code.
 |-------|-----------|----------|
 | `pr-reviewer` | `/review pr` | Independent diff review across 6 dimensions (code quality, docs, security, reliability, performance, AI-authored-code risk) + traceability. Use for a clean second-pair-of-eyes pass on small/medium PRs or as part of a wider suite. |
 | `spec-impl-reviewer` | `/review spec` | You have a spec and want to verify the implementation actually satisfies acceptance criteria — not just that annotations exist. |
-| `test-quality-reviewer` | `/review tests` | Tests were added or modified. Checks meaningful assertions, spec TC coverage, mutation resistance, anti-patterns. |
+| `test-quality-reviewer` | `/review tests` | Any tests added or modified (unit, regression, pinning/snapshot, property/metamorphic, integration/contract, simulation/chaos, E2E/visual/a11y, perf). Two-sided RIPR bug falsification + CI/maintenance cost cuts. |
 | `security-reviewer` | `/review security` | PR touches auth, input handling, data access, external communication, config, or adds new endpoints/handlers. |
 | `full-project-reviewer` | `/review full` | Before releases, after major milestones, full codebase audit. Not per-PR. |
 | `language-expert-reviewer` | `/review lang` | When language depth matters: C++/Rust/Go/Python/TS/Java. Checks type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety — 10 dimensions. |
@@ -67,21 +67,14 @@ static analysis) but do not replace the human gate on high-blast-radius code.
 | `hld-reviewer` | `/review hld` | When HLD is written or updated. Validates C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs — 10 dimensions. Not in `/review all`. |
 | `observability-reviewer` | `/review observability` | When observability is set up or updated. Validates OTel logging, golden signals, SLO quality, alert design (symptom-based, burn rate), runbook completeness — 7 dimensions. Not in `/review all`. |
 | `deployment-reviewer` | `/review deployment` | When deployment artifacts are created. Validates rollback procedure, DB migration safety (expand-contract), smoke test coverage, deployment runbook, release notes — 6 dimensions. Not in `/review all`. |
-| `integration-test-reviewer` | `/review integration` | When integration tests are written. Validates no mocks at boundary, isolation (rollback), factory pattern, Testcontainers config, spec AC coverage, contract tests, CI wiring — 7 dimensions. Not in `/review all`. |
 | `api-contract-reviewer` | `/review api` | When API spec is written or updated. Validates completeness, error taxonomy, security, breaking changes, schema quality, REQ coverage, naming consistency — 7 dimensions. Not in `/review all`. Run before any handler implementation. |
-| `e2e-reviewer` | `/review e2e` | When E2E tests are written. Validates critical journey coverage, semantic selectors, no hardcoded waits, test independence, POM, auth fixtures, CI integration — 7 dimensions. Not in `/review all`. |
 | `feature-flag-reviewer` | `/review flags` | When feature flags are added. Naming conventions, registry completeness, CI hygiene, safe defaults, cleanup queue — 5 dims. Not in `/review all`. |
 | `iac-reviewer` | `/review iac` | When IaC is added or changed. Pinned versions, remote state+locking, sensitive vars, env separation, tfsec scan, no secrets — 6 dims. Not in `/review all`. |
 | `database-erd-reviewer` | `/review schema` | When ERD is written or updated. PKs, FK validity, crow's foot cardinality, no float money, index strategy, design decisions — 6 dims. Not in `/review all`. |
-| `visual-regression-reviewer` | `/review visual` | When visual regression tests are written. Screenshots on critical pages, animations off, baselines committed, masked dynamic content, pinned Docker — 5 dims. Not in `/review all`. |
-| `chaos-reviewer` | `/review chaos` | When chaos tests are written. Steady state + hypothesis, HLD failure modes, graceful degradation thresholds, abort criteria, CI staging — 5 dims. Not in `/review all`. |
 | `incident-response-reviewer` | `/review incident` | When IR docs are created. Severity matrix, IC role, 7-section postmortem, MTTD/MTTR targets — 5 dims. Not in `/review all`. |
 | `onboarding-reviewer` | `/review onboarding` | When onboarding guide is created or updated. Validates 8 sections, dev setup, C4 diagram, ADRs, harness tools, actionable ops. Not in `/review all`. |
-| `dast-reviewer` | `/review dast` | When DAST is configured. Validates ZAP baseline on PRs, API scan on staging, HIGH fails CI, SARIF upload, auth — 5 dims. Not in `/review all`. |
-| `accessibility-reviewer` | `/review accessibility` | When UI feature ships. Validates axe-playwright on critical pages, WCAG 2.1 AA (+ 2.2 for EU), violations fail CI, exclusions documented — 4 dims. Not in `/review all`. |
 | `api-versioning-reviewer` | `/review versioning` | When versioning strategy is defined or updated. Validates ADR, breaking change policy, Sunset headers, migration guides, CI detection — 5 dimensions. Not in `/review all`. |
 | `sequence-diagram-reviewer` | `/review sequence` | When sequence diagrams are written. Validates flow coverage, error paths, arrow types (sync/async), auth boundary, HLD participant alignment — 5 dimensions. Not in `/review all`. |
-| `load-test-reviewer` | `/review performance` | When load tests are written. Validates NFR-aligned thresholds, smoke test, realistic traffic, appropriate test types (soak for 99.9% availability), CI integration — 6 dimensions. Not in `/review all`. |
 | **Full PR suite** | `/review all` | Multi-dimension feature PRs where code, spec, tests, and security all warrant parallel independent subagents. Not required as a flat 4-agent tax on small, single-concern PRs. |
 
 Every row above also carries `pr-review-non-negotiables` — a global,

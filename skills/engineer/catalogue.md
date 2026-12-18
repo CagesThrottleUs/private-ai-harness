@@ -111,13 +111,6 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | Tool | Use when | You get |
 |---|---|---|
 | `property-based-testing` | A function has a checkable invariant (round-trip, idempotence, an algebraic law) | Generated property and fuzz tests instead of hand-picked examples |
-| `integration-testing` | A component talks to a database, queue, cache, or another service | Testcontainers tests with real dependencies; contract tests |
-| `e2e-testing` | User-facing journeys | Playwright tests with page objects and semantic locators |
-| `visual-regression` | A UI with visual design intent | Screenshot baselines with animations off and dynamic content masked |
-| `load-testing` | The spec has numeric performance targets | k6 scripts with thresholds tied to those targets |
-| `chaos-engineering` | Resilience requirements (retries, circuit breakers, degradation) | Fault-injection experiments with a steady state and abort criteria |
-| `deterministic-simulation-testing` | Concurrent or distributed components | Seeded, replayable fault simulation |
-| `dast-testing` | An externally reachable service | ZAP and Nuclei scans in CI that fail on high findings |
 
 ### Review
 
@@ -198,23 +191,11 @@ file and returns only the verdict.
 | `pr-reviewer` | A diff across six dimensions, including AI-authored-code risk, plus spec traceability | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA`, `REQUIREMENTS` | opus |
 | `security-reviewer` | A threat model of the change, auth chains, crypto, injection, secrets | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA` | opus |
 | `spec-impl-reviewer` | The implementation actually satisfies each acceptance criterion | `SPEC_PATH`, `BASE_SHA`, `HEAD_SHA` | opus |
-| `test-quality-reviewer` | The tests would catch real bugs, not just exist | `SPEC_PATH`, `BASE_SHA`, `HEAD_SHA` | opus |
+| `test-quality-reviewer` | Any test or diff coverage (unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, seeded simulation/chaos, E2E/visual/a11y, tail-perf): RIPR bug falsification + CI/maintenance cost cuts | `BASE_SHA`, `HEAD_SHA` | opus |
 | `language-expert-reviewer` | Behavior, invariants, and language fit, judged by a veteran of that language | `LANGUAGE`, `STANDARD`, `SCOPE` (+ SHAs for a diff) | opus |
 | `full-project-reviewer` | A whole-codebase audit: quality, docs, security, reliability, performance | none (whole repo) | opus |
 | `formal-verification-reviewer` | The proof discharges on the live verifier and proves the right spec | `VERDICT_PATH`, `SOURCE_PATH` | opus |
 | `linter-reviewer` | The right linter and type checker ran, zero output, no new suppressions | `PROJECT_ROOT`, `CHANGED_FILES` | sonnet |
-
-### Test
-
-| Subagent | Checks | Needs | Model |
-|---|---|---|---|
-| `integration-test-reviewer` | Real dependencies at the boundary, isolation, factories, contract tests | `TEST_FILES` | opus |
-| `e2e-reviewer` | Critical journeys, semantic selectors, no fixed waits, independent tests | `TEST_FILES` | opus |
-| `accessibility-reviewer` | axe checks on critical pages with the right WCAG tags; violations fail CI | `TEST_FILES` | sonnet |
-| `visual-regression-reviewer` | Screenshots on critical pages, animations off, baselines committed, pinned CI image | `TEST_FILES`, `SNAPSHOT_DIR` | sonnet |
-| `load-test-reviewer` | Thresholds tied to the spec's targets, a smoke test, realistic traffic, a staging target | `SCRIPT_PATH` | opus |
-| `chaos-reviewer` | Steady state, hypothesis, abort criteria, degradation thresholds, seed reproducibility | `TEST_FILES` | sonnet |
-| `dast-reviewer` | ZAP on PRs, an API scan on staging, high findings fail CI, SARIF uploaded | `CI_CONFIG_PATH` | sonnet |
 
 ### Ship and operate
 
