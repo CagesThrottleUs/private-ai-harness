@@ -44,7 +44,7 @@ For each new, modified, or affected test, note:
 
 ### Step 3A — Core Oracle & CI-Tax Failure Modes
 
-Check every test in scope against `3a–3m`:
+Check every test in scope against `3a–3n`:
 
 **3a. Self-Mocking / Stub Echo**
 Mocks or stubs the unit under test (or its core decision) and asserts the stubbed return value. Always passes; proves zero production behavior.
@@ -130,7 +130,7 @@ If a branch flip survives every test: determine whether **an assertion is missin
 
 ## 1. Surviving Bug Risks (Missing or Blind Oracles)
 ### Critical / Important
-- `file:line` — `<test or untested production symbol>` — [<3a–3m / Paradigm / Mutant Survived>]
+- `file:line` — `<test or untested production symbol>` — [<3a–3n / Paradigm / Mutant Survived>]
   - **Surviving fault:** <concrete wrong implementation or branch flip that still passes>
   - **Impact & why:** <user/data/caller failure if it escapes>
   - **Smallest sufficient check:** <cheapest oracle + boundary that kills it>
