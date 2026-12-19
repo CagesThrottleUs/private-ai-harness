@@ -211,21 +211,16 @@ Counter it explicitly rather than "looking it over again":
 
 ## Severity scale
 
-Grade every draft comment on one scale, highest first. Reviewer agents use
-their own labels (Critical/Important/Minor); re-grade each finding by the
-risk it carries in this PR, not by the label it arrived with.
+Follow `review-severity` (`blocker -> critical -> high -> med -> low`), highest
+first. Subagent severities are domain proposals from their narrow slice; you own
+the final severity call using full PR, caller, and rollout context. Whenever you
+downgrade a `blocker`/`critical` below hard-block (or promote a lower finding to
+block), state `proposed -> final`, the verified fact that shifts it, and the
+consequence accepted.
 
-| Level | Meaning |
-|---|---|
-| **blocker** | Must not merge: data loss or corruption, security hole, broken build or release, breaking change to a shipped contract without migration |
-| **critical** | Wrong behavior a user or caller will hit on a realistic path (crash, race, incorrect result, missing error handling on an external call) |
-| **high** | Correct today but fragile or costly: missing tests for changed behavior, leaked abstraction, perf regression on a hot path, design that will force a rewrite |
-| **med** | Maintainability or clarity issues worth fixing in this PR: duplication, misleading names or docs, weak assertions |
-| **low** | Nits and optional polish |
-
-Any blocker or critical means **request-changes**. Only high-and-below
-findings allow **approve**; say in the verdict which highs you would still
-want fixed before merge or as a follow-up.
+Any final `blocker` or `critical` means **request-changes**. Only `high` and
+below allow **approve**; name in the verdict which `high` findings should be
+fixed now vs. explicitly deferred.
 
 ---
 

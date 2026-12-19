@@ -155,7 +155,7 @@ If a branch flip survives every test: determine whether **an assertion is missin
 ## Artifact Claims & Calibration
 
 - **Author claims never downgrade severity:** Comments like `"kept simple"` or `"covered by integration"` are hypotheses; verify against actual assertions and boundaries.
-- **Unified severity scale (`blocker -> critical -> high -> med -> low`):**
+- **Unified severity scale (`blocker -> critical -> high -> med -> low`, per `review-severity`):** Your severities are domain proposals from the test slice; the calling skill holds final re-grading authority with full repo/rollout context.
   - **blocker:** Must not merge — self-mocking/stub-echo or tampered assertion masking broken behavior, boundary mock in an integration test claiming real I/O, cross-test state/exception leak bomb in CI, or untested data-loss/security/corruption path (`FAILING`).
   - **critical:** Realistic wrong caller/user behavior can survive unnoticed, missing `Red-on-Base -> Green-on-Head` bug-fix regression (+ adjacent case), or self-stamped unverified snapshot on brand-new code (`FAILING`).
   - **high:** Fragile or costly — surviving boundary/error mutant (`T - 1 / T / T + 1`) on non-trivial logic, oversized E2E/device boundary where `<10 ms` hermetic check suffices, refactor-ossifying private-helper coupling, or retry rule masking flake (`NEEDS WORK` unless explicitly accepted).

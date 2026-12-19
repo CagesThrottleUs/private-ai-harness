@@ -44,7 +44,7 @@ Only after writing that mental checklist, read `{SCENARIOS}` and diff the two.
 
 ### Step 2 — Check Scenarios Against `S1–S8`
 
-Grade every finding on the unified 5-level scale (`blocker -> critical -> high -> med -> low`):
+Grade every finding on the unified 5-level scale (`blocker -> critical -> high -> med -> low`, per `review-severity` — emitted as domain proposals that the calling skill may re-grade with full repo/rollout context):
 
 #### S1 — Rule, Error & Bug-Fix Coverage
 - Every rule, caller-visible error path, and state transition in `{INTENT}` has at least one concrete scenario -> missing = **blocker** on data-loss/security/auth paths, **critical** on core user/caller behavior, **high** on secondary flows.

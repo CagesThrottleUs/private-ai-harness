@@ -273,10 +273,15 @@ Save to `.ai/YYYY-MM-DD-<feature-slug>/reports/reports-<branch>-review-summary.m
 
 ## Severity Escalation
 
-- Any Critical finding from any agent → overall **BLOCKED**
-- Any agent blocks (spec missing, pre-flight fail) → stop, report, don't run remaining agents
-- All Important-or-lower → **NEEDS WORK**
-- All Minor-or-clean → **MERGE READY**
+Apply `review-severity` (`blocker -> critical -> high -> med -> low`). Subagent
+severities are domain proposals; `/review` holds final re-grading authority using
+full repo/rollout context (explicitly stating `proposed -> final`, verified
+reason, and consequence accepted whenever crossing the hard-block line):
+
+- Any agent `BLOCKED` on missing inputs -> stop, report missing input
+- Any final `blocker` or `critical` -> overall **BLOCKED**
+- Any final `high` -> **NEEDS WORK** (fix now or explicitly accept with stated reason)
+- Only `med` / `low` or clean -> **MERGE READY**
 
 ---
 

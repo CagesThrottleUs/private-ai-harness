@@ -124,6 +124,7 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | `receiving-code-review` | Acting on review feedback | Verified fixes, with every sibling occurrence fixed too |
 | `closing-review-loops` | Fixes are done and you are about to re-trigger a reviewer | All findings batched, self-reviewed, pushed once |
 | `pr-review-non-negotiables` | A checklist any review applies | Backward compatibility, migration, performance, reuse, tests, security, and more |
+| `review-severity` | Grading findings across code, tests, scenarios, designs, or proofs | Shared 5-level scale (`blocker -> critical -> high -> med -> low`), gate consequences, and subagent-proposal vs. main-skill re-grading authority |
 | `verification-before-completion` | Before saying done, committing, or opening a PR | Evidence: tests run, linter clean |
 
 ### Ship and operate
