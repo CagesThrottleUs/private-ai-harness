@@ -10,7 +10,11 @@ from pathlib import Path
 ALWAYS_ON = (
     (
         "first-principles",
-        "First-principles reasoning, technical Feynman & confirmation gate",
+        "First principles & Feynman understanding",
+    ),
+    (
+        "divide-and-conquer",
+        "Divide & conquer — core idea, smallest parts, edge cases, full draft, then apply",
     ),
     ("research-hygiene", "Research hygiene (no search smuggling)"),
 )

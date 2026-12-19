@@ -324,8 +324,8 @@ PYEOF
 ok "engineering catalogue block synchronized in $GLOBAL_CLAUDE_MD"
 echo ""
 
-# ── 14. Always-on rules (first-principles + research-hygiene) — global CLAUDE.md
-echo "14. Always-on rules: first-principles + research-hygiene (global CLAUDE.md)"
+# ── 14. Always-on rules (first-principles + divide-and-conquer + research-hygiene) — global CLAUDE.md
+echo "14. Always-on rules: first-principles + divide-and-conquer + research-hygiene (global CLAUDE.md)"
 
 # karpathy was retired in favour of ponytail + first-principles; strip the old
 # exact block on re-run so ~/.claude/CLAUDE.md never @-imports a deleted skill.
@@ -356,11 +356,27 @@ else
 
 ## First-Principles Reasoning
 
-**ALWAYS apply across reasoning, debate, explanations, and execution.**
+**ALWAYS apply when understanding, debating, or explaining.**
 
 @$REPO_ROOT/skills/first-principles/SKILL.md
 EOF
   ok "first-principles block added to $GLOBAL_CLAUDE_MD"
+fi
+
+DIVIDE_AND_CONQUER_MARKER="## Divide & Conquer"
+
+if grep -q "$DIVIDE_AND_CONQUER_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
+  ok "divide-and-conquer block already present in $GLOBAL_CLAUDE_MD"
+else
+  cat >> "$GLOBAL_CLAUDE_MD" <<EOF
+
+## Divide & Conquer
+
+**ALWAYS apply when solving, designing, or changing anything.**
+
+@$REPO_ROOT/skills/divide-and-conquer/SKILL.md
+EOF
+  ok "divide-and-conquer block added to $GLOBAL_CLAUDE_MD"
 fi
 
 # Always-on, not relevance-triggered: an agent that smuggles its guess into a
