@@ -385,7 +385,7 @@ This script installs (in order):
 8. **FFmpeg** — `brew install ffmpeg` and `brew install ffmpeg-full`
 9. **This repo for Claude Code** — registers the harness as a local marketplace and installs it at user scope
 10. **This repo for Codex** — registers the same local marketplace, installs the native Codex plugin, generates custom-agent TOML adapters, and synchronizes global Codex guidance
-11. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import and retired Karpathy block), partner-stance, first-principles, divide-and-conquer, and research-hygiene blocks
+11. **Global Claude guidance** — installs the Caveman default output style (`ultra`) and writes one `<!-- private-ai-harness:start/end -->` block into `~/.claude/CLAUDE.md` via `scripts/install/global_rules.py --sync-claude` (engineering catalogue pointer, Caveman mid-session skill, commit discipline, and every `ALWAYS_ON` rule as a live `@`-import, stripping retired unfenced/CodeGraph/Karpathy blocks)
 12. **commit-msg hook** — symlinks `scripts/commit-msg.sh` into `.git/hooks/commit-msg`
 13. **Android team skills** — Kotlin/Compose/KMP pack (chrisbanes, skydoves testing + performance, rcosteira79, new-silvermoon, aldefy, hamen, Meet-Miyani, Drjacky, ceorkm, baoyu); overlapping on purpose — the `android-advisor` overlay resolves which wins per sub-task
 14. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
