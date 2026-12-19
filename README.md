@@ -350,7 +350,7 @@ upstream.
 | Dependency | Why |
 |------------|-----|
 | macOS | scripts assume `zsh`/`bash` |
-| [Node.js](https://nodejs.org/) ≥ 18 (≥ 24.15.0 for Context Mode) | `npm`/`npx` for CodeGraph, Context7, claude-mem, skills, and `context-mode` (which uses built-in `node:sqlite`) |
+| [Node.js](https://nodejs.org/) ≥ 18 (≥ 24.15.0 for Context Mode) | `npm`/`npx` for Context7, claude-mem, skills, and `context-mode` (which uses built-in `node:sqlite`) |
 | [Claude Code](https://claude.ai/code) CLI (`claude`) | plugin install, marketplace registration |
 | [Codex](https://developers.openai.com/codex/) CLI (`codex`) | Codex plugin install and custom-agent dispatch |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli) (`copilot`) | Copilot agent-skill install and global instructions sync |
@@ -376,23 +376,22 @@ bash scripts/install/claude.sh
 This script installs (in order):
 
 1. **RTK** — Rust Token Killer, token-optimized CLI proxy (`rtk init -g`)
-2. **CodeGraph** — AST knowledge graph MCP server (`npm i -g @colbymchenry/codegraph`)
-3. **Context7** — live library docs MCP (`npx ctx7 setup`)
-4. **claude-mem** — persistent memory MCP (`npx claude-mem install`)
-5. **Skills** — `impeccable`, `emilkowalski/skill`, `taste-skill` (`mukul975/Anthropic-Cybersecurity-Skills` is commented out — uncomment in `install/claude.sh` to enable)
-6. **Claude plugins** — `code-review`, `code-simplifier`, `skill-creator`, `claude-md-management`, `security-guidance`
-7. **LSP plugins** — `clangd-lsp`, `gopls-lsp`, `jdtls-lsp`, `kotlin-lsp`, `rust-analyzer-lsp`, `typescript-lsp`
-8. **Understand-Anything** — multimodal analysis plugin (`Lum1104/Understand-Anything`)
-9. **FFmpeg** — `brew install ffmpeg` and `brew install ffmpeg-full`
-10. **This repo for Claude Code** — registers the harness as a local marketplace and installs it at user scope
-11. **This repo for Codex** — registers the same local marketplace, installs the native Codex plugin, generates custom-agent TOML adapters, and synchronizes global Codex guidance
-12. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import and retired Karpathy block), partner-stance, first-principles, divide-and-conquer, and research-hygiene blocks
-13. **commit-msg hook** — symlinks `scripts/commit-msg.sh` into `.git/hooks/commit-msg`
-14. **Android team skills** — Kotlin/Compose/KMP pack (chrisbanes, skydoves testing + performance, rcosteira79, new-silvermoon, aldefy, hamen, Meet-Miyani, Drjacky, ceorkm, baoyu); overlapping on purpose — the `android-advisor` overlay resolves which wins per sub-task
-15. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
-16. **Ponytail** — `DietrichGebert/ponytail`, the YAGNI/lazy-dev ladder plugin (stdlib/native/existing-dependency before new code)
-17. **HUD status line** — points `statusLine` in `~/.claude/settings.json` at the harness HUD (see [HUD status line](#hud-status-line)) unless you have another custom one, and removes session-optimizer's `statusline` plugin it supersedes
-18. **Context Mode** — [`mksglu/context-mode`](https://github.com/mksglu/context-mode), local sandboxed tool-output compression (MCP, hooks, `/ctx-*` skills; requires Node.js ≥ 24.15.0) via Claude Code's plugin marketplace (and Codex's plugin + hook trust in step 11)
+2. **Context7** — live library docs MCP (`npx ctx7 setup`)
+3. **claude-mem** — persistent memory MCP (`npx claude-mem install`)
+4. **Skills** — `impeccable`, `emilkowalski/skill`, `taste-skill` (`mukul975/Anthropic-Cybersecurity-Skills` is commented out — uncomment in `install/claude.sh` to enable)
+5. **Claude plugins** — `code-review`, `code-simplifier`, `skill-creator`, `claude-md-management`, `security-guidance`
+6. **LSP plugins** — `clangd-lsp`, `gopls-lsp`, `jdtls-lsp`, `kotlin-lsp`, `rust-analyzer-lsp`, `typescript-lsp`
+7. **Understand-Anything** — multimodal analysis plugin (`Lum1104/Understand-Anything`)
+8. **FFmpeg** — `brew install ffmpeg` and `brew install ffmpeg-full`
+9. **This repo for Claude Code** — registers the harness as a local marketplace and installs it at user scope
+10. **This repo for Codex** — registers the same local marketplace, installs the native Codex plugin, generates custom-agent TOML adapters, and synchronizes global Codex guidance
+11. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import and retired Karpathy block), partner-stance, first-principles, divide-and-conquer, and research-hygiene blocks
+12. **commit-msg hook** — symlinks `scripts/commit-msg.sh` into `.git/hooks/commit-msg`
+13. **Android team skills** — Kotlin/Compose/KMP pack (chrisbanes, skydoves testing + performance, rcosteira79, new-silvermoon, aldefy, hamen, Meet-Miyani, Drjacky, ceorkm, baoyu); overlapping on purpose — the `android-advisor` overlay resolves which wins per sub-task
+14. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
+15. **Ponytail** — `DietrichGebert/ponytail`, the YAGNI/lazy-dev ladder plugin (stdlib/native/existing-dependency before new code)
+16. **HUD status line** — points `statusLine` in `~/.claude/settings.json` at the harness HUD (see [HUD status line](#hud-status-line)) unless you have another custom one, and removes session-optimizer's `statusline` plugin it supersedes
+17. **Context Mode** — [`mksglu/context-mode`](https://github.com/mksglu/context-mode), local sandboxed tool-output compression (MCP, hooks, `/ctx-*` skills; requires Node.js ≥ 24.15.0) via Claude Code's plugin marketplace (and Codex's plugin + hook trust in step 10)
 
 Host-specific steps are skipped when their CLI is not installed. GitHub
 Copilot is not chained into this script — run `bash scripts/install/copilot.sh`

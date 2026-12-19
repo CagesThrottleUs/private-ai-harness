@@ -47,25 +47,8 @@ info "Running: rtk init -g"
 rtk init -g && ok "rtk global init done" || warn "rtk init -g failed — check output above"
 echo ""
 
-# ── 2. CodeGraph ──────────────────────────────────────────────────────────────
-echo "2.  CodeGraph"
-echo "Codegraph is shit"
-# if ! check_cmd npm; then
-#   fail "npm not found — install Node.js first, then re-run this script"
-#   exit 1
-# fi
-
-# if check_cmd codegraph; then
-#   ok "codegraph already installed"
-# else
-#   info "Installing @colbymchenry/codegraph globally..."
-#   npm i -g @colbymchenry/codegraph
-#   ok "codegraph installed"
-# fi
-# echo ""
-
-# ── 3. Context7 ───────────────────────────────────────────────────────────────
-echo "3.  Context7"
+# ── 2. Context7 ───────────────────────────────────────────────────────────────
+echo "2.  Context7"
 info "Running: npx ctx7 setup"
 npx ctx7 setup && ok "Context7 setup done" || warn "Context7 setup failed — check output above"
 echo ""
@@ -302,6 +285,12 @@ old_block = re.compile(
 )
 text, removed = old_block.subn("\n", text)
 
+codegraph_block = re.compile(
+    r"\n*<!-- CODEGRAPH_START -->.*?<!-- CODEGRAPH_END -->[^\n]*(?:\n|$)",
+    re.DOTALL,
+)
+text, removed_cg = codegraph_block.subn("\n", text)
+
 marker = "## Engineering Catalogue"
 block = (
     f"{marker}\n\n"
@@ -311,14 +300,11 @@ block = (
 )
 added = marker not in text
 if added:
-    anchor = "<!-- CODEGRAPH_START -->"
-    if anchor in text:
-        text = text.replace(anchor, block + "\n" + anchor, 1)
-    else:
-        text = text.rstrip() + ("\n\n" if text.strip() else "") + block
+    text = text.rstrip() + ("\n\n" if text.strip() else "") + block
 
 path.write_text(text, encoding="utf-8")
 print(f"    removed old workflow block: {'yes' if removed else 'no'}; "
+      f"removed retired codegraph block: {'yes' if removed_cg else 'no'}; "
       f"catalogue block: {'added' if added else 'already present'}")
 PYEOF
 ok "engineering catalogue block synchronized in $GLOBAL_CLAUDE_MD"
