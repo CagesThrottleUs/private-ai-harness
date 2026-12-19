@@ -324,8 +324,8 @@ PYEOF
 ok "engineering catalogue block synchronized in $GLOBAL_CLAUDE_MD"
 echo ""
 
-# ── 14. Always-on rules (first-principles + divide-and-conquer + research-hygiene) — global CLAUDE.md
-echo "14. Always-on rules: first-principles + divide-and-conquer + research-hygiene (global CLAUDE.md)"
+# ── 14. Always-on rules (partner-stance + first-principles + divide-and-conquer + research-hygiene) — global CLAUDE.md
+echo "14. Always-on rules: partner-stance + first-principles + divide-and-conquer + research-hygiene (global CLAUDE.md)"
 
 # karpathy was retired in favour of ponytail + first-principles; strip the old
 # exact block on re-run so ~/.claude/CLAUDE.md never @-imports a deleted skill.
@@ -346,6 +346,22 @@ if path.exists():
         path.write_text(updated, encoding="utf-8")
         print("    removed retired karpathy block from", path)
 PYEOF
+
+PARTNER_STANCE_MARKER="## Partner Stance"
+
+if grep -q "$PARTNER_STANCE_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
+  ok "partner-stance block already present in $GLOBAL_CLAUDE_MD"
+else
+  cat >> "$GLOBAL_CLAUDE_MD" <<EOF
+
+## Partner Stance
+
+**ALWAYS apply across every conversation.**
+
+@$REPO_ROOT/skills/partner-stance/SKILL.md
+EOF
+  ok "partner-stance block added to $GLOBAL_CLAUDE_MD"
+fi
 
 FIRST_PRINCIPLES_MARKER="## First-Principles Reasoning"
 

@@ -9,6 +9,10 @@ from pathlib import Path
 
 ALWAYS_ON = (
     (
+        "partner-stance",
+        "Candid & warm partner stance",
+    ),
+    (
         "first-principles",
         "First principles & Feynman understanding",
     ),
