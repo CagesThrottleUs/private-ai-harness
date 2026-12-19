@@ -168,7 +168,7 @@ file and returns only the verdict.
 |---|---|---|---|
 | `business-context-reviewer` | The problem is user-framed, JTBD complete, metrics measurable, non-goals and stakeholders present | `CONTEXT_PATH` | opus |
 | `spec-quality-reviewer` | Requirements are falsifiable, each maps to an honest test, no requirement smells | `SPEC_PATH` | opus |
-| `test-scenario-reviewer` | Before tests or code: every requirement covered, each test names the wrong implementation it catches, right test level | `SCENARIOS_PATH`, `SPEC_PATH` | opus |
+| `test-scenario-reviewer` | Before tests or code (plain 1-line bullets, notes, or spec): every rule/transition covered, each scenario catches a realistic coding mistake at the cheapest hermetic boundary, open behavior questions surfaced, CI/E2E bloat cut | `SCENARIOS`, `INTENT` (paths or inline; optional `DESIGN_CONTEXT`, `ITERATION`, `REPORT_FILE`) | opus |
 | `plan-reviewer` | The plan covers the spec, tasks are right-sized, no placeholders, interfaces consistent | `PLAN_PATH`, `SPEC_PATH` | opus |
 | `portfolio-reviewer` | WSJF computed rather than guessed, WIP limits respected, dependencies acyclic, OKRs linked | `PORTFOLIO_PATH` | opus |
 

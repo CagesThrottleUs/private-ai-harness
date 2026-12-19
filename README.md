@@ -119,7 +119,7 @@ reviewer prompts do not drift between hosts.
 | `outcome-review-reviewer` | Post-launch outcome gate — every metric measured against a re-runnable source (fabricated = Critical), no premature failure before HEART horizon, decision follows evidence |
 | `linter-reviewer` | **Sonnet** — Linter gate validator: language detection, correct 2025 tool (Ruff/Biome/golangci-lint/Clippy), zero output, type checker, no new suppressions |
 | `delivery-metrics-reviewer` | **Sonnet** — Delivery-metrics honesty gate: DORA bands match 2024 clusters, no fabricated failure-dependent key, flow efficiency formula-correct or withheld, every key cites its source, no delivery metric sold as a business outcome |
-| `test-scenario-reviewer` | Pre-code test-scenario gate — REQ→TC traceability, honest kills, level fit, MC/DC on Critical-tier logic, determinism, C/C++ and web hazards; use before writing tests or code for a spec |
+| `test-scenario-reviewer` | Pre-code test-scenario gate — reviews plain 1-line bullets, notes, or matrices before code exists: rule/transition/bug-fix coverage, realistic coding mistakes caught, cheapest hermetic boundary, MC/DC, determinism, Native/Android-client-RTL/Web hazards, CI bloat cuts, and open behavior questions |
 
 ### Hooks
 

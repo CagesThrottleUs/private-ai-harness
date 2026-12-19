@@ -88,7 +88,7 @@ the spawned agent's instructions.
 | `service-scaffolding-reviewer` | New service scaffold | CI, observability, contract, limits, catalog, scorecard completeness |
 | `api-versioning-reviewer` | Versioning artifacts | When versioning strategy is defined |
 | `sequence-diagram-reviewer` | Sequence diagrams | When sequence diagrams are written |
-| `test-scenario-reviewer` | Test-scenario matrix and spec | Before any test code — REQ→TC traceability, honest kills, level fit, MC/DC, determinism |
+| `test-scenario-reviewer` | Planned scenarios + intent (inline or file) | Before any test code — rule/transition coverage, realistic mistakes caught, cheapest hermetic boundary, MC/DC, determinism, CI bloat cuts |
 
 ---
 
