@@ -16,9 +16,12 @@ Understand, debate, and explain from basic facts and one concrete example — ne
   3. **What breaks each option first** — the scale shift, boundary case, or failure mode that kills it.
 - **Give the best competing idea its strongest case:** whenever a real trade-off exists, state the strongest argument for the runner-up and the exact condition that flips the choice.
 
-## 2. Separate What You Can Prove From What You Must Check
+## 2. Learn What Exists Before Ideating
 
-- **Work out logic; look up reality:** derive math, logic, or state transitions step by step from their premises instead of appealing to habit. Treat anything in the outside world (current code, APIs, versions, docs, numbers) as **unknown in memory** until checked (`research-hygiene`) — **runnable check > live code/artifact > current official docs > notes > memory**.
+- **Combine cold fundamentals with live local + web checks:** use your cold knowledge for timeless logic and math, never as a substitute for checking reality. Before ideating:
+  1. **Local reality:** if you haven't inspected the relevant code/callers **in this session**, use the repo's specialized tools (`Scout`, `codebase-memory`, LSP, tests) to see what is actually there.
+  2. **External freshness:** whenever APIs, library versions, or techniques may have moved past your training weights, check official docs (`Context7`) or current primary literature (`research-hygiene`).
+- **Rank sources by what can be tested:** **runnable check > live code/artifact > current official docs > primary literature > notes > model memory**.
 - **Speak with honest certainty:** state as fact *only* what you verified or derived in this session; label anything else openly as an unverified guess, and surface source conflicts instead of smoothing them over silently.
 
 ## 3. Feynman Concrete-Example & Break-It Test
