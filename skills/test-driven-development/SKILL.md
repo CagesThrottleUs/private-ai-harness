@@ -1,389 +1,52 @@
 ---
 name: test-driven-development
-description: Use when implementing any feature or bugfix, before writing implementation code
+description: Use when writing or changing any production code, bug fix, refactor, or test — maps impacted callers and tests first, runs the right test loop (RED->GREEN, caller bug repro, or legacy pinning), and chooses the sharpest check (example, property/fuzz, metamorphic, differential) at the cheapest hermetic boundary.
 ---
 
-# Test-Driven Development (TDD)
-
-## Overview
-
-Write the test first. Watch it fail. Write minimal code to pass.
-
-**Core principle:** If you didn't watch the test fail, you don't know if it tests the right thing.
-
-**Violating the letter of the rules is violating the spirit of the rules.**
-
-## When to Use
-
-**Always:**
-- New features
-- Bug fixes
-- Refactoring
-- Behavior changes
-
-**Exceptions (ask your human partner):**
-- Throwaway prototypes
-- Generated code
-- Configuration files
-
-Thinking "skip TDD just this once"? Stop. That's rationalization.
-
-## The Iron Law
-
-```
-NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
-```
-
-Write code before the test? Delete it. Start over.
-
-**No exceptions:**
-- Don't keep it as "reference"
-- Don't "adapt" it while writing tests
-- Don't look at it
-- Delete means delete
-
-Implement fresh from tests. Period.
-
-## Red-Green-Refactor
-
-```dot
-digraph tdd_cycle {
-    rankdir=LR;
-    red [label="RED\nWrite failing test", shape=box, style=filled, fillcolor="#ffcccc"];
-    verify_red [label="Verify fails\ncorrectly", shape=diamond];
-    green [label="GREEN\nMinimal code", shape=box, style=filled, fillcolor="#ccffcc"];
-    verify_green [label="Verify passes\nAll green", shape=diamond];
-    refactor [label="REFACTOR\nClean up", shape=box, style=filled, fillcolor="#ccccff"];
-    next [label="Next", shape=ellipse];
-
-    red -> verify_red;
-    verify_red -> green [label="yes"];
-    verify_red -> red [label="wrong\nfailure"];
-    green -> verify_green;
-    verify_green -> refactor [label="yes"];
-    verify_green -> green [label="no"];
-    refactor -> verify_green [label="stay\ngreen"];
-    verify_green -> next;
-    next -> red;
-}
-```
-
-### RED - Write Failing Test
-
-Write one minimal test showing what should happen.
-
-When a test-scenario matrix exists for this work, each RED test implements one
-TC from it: carry the TC id and `@validates_req REQ-NNN`, and make it fail for
-the reason in the TC's Kills column.
-
-<Good>
-```typescript
-test('retries failed operations 3 times', async () => {
-  let attempts = 0;
-  const operation = () => {
-    attempts++;
-    if (attempts < 3) throw new Error('fail');
-    return 'success';
-  };
-
-  const result = await retryOperation(operation);
-
-  expect(result).toBe('success');
-  expect(attempts).toBe(3);
-});
-```
-Clear name, tests real behavior, one thing
-</Good>
-
-<Bad>
-```typescript
-test('retry works', async () => {
-  const mock = jest.fn()
-    .mockRejectedValueOnce(new Error())
-    .mockRejectedValueOnce(new Error())
-    .mockResolvedValueOnce('success');
-  await retryOperation(mock);
-  expect(mock).toHaveBeenCalledTimes(3);
-});
-```
-Vague name, tests mock not code
-</Bad>
-
-**Requirements:**
-- One behavior
-- Clear name
-- Real code (no mocks unless unavoidable)
-
-### Verify RED - Watch It Fail
-
-**MANDATORY. Never skip.**
-
-```bash
-npm test path/to/test.test.ts
-```
-
-Confirm:
-- Test fails (not errors)
-- Failure message is expected
-- Fails because feature missing (not typos)
-
-**Test passes?** You're testing existing behavior. Fix test.
-
-**Test errors?** Fix error, re-run until it fails correctly.
-
-### GREEN - Minimal Code
-
-Write simplest code to pass the test.
-
-<Good>
-```typescript
-async function retryOperation<T>(fn: () => Promise<T>): Promise<T> {
-  for (let i = 0; i < 3; i++) {
-    try {
-      return await fn();
-    } catch (e) {
-      if (i === 2) throw e;
-    }
-  }
-  throw new Error('unreachable');
-}
-```
-Just enough to pass
-</Good>
-
-<Bad>
-```typescript
-async function retryOperation<T>(
-  fn: () => Promise<T>,
-  options?: {
-    maxRetries?: number;
-    backoff?: 'linear' | 'exponential';
-    onRetry?: (attempt: number) => void;
-  }
-): Promise<T> {
-  // YAGNI
-}
-```
-Over-engineered
-</Bad>
-
-Don't add features, refactor other code, or "improve" beyond the test.
-
-**Before moving to REFACTOR:** document every public construct added — apply `code-documentation` (full docstring, `@spec_id`, `@req_id`).
-
-**If this component has external dependencies (database, queue, cache, external HTTP):** after GREEN, say that unit tests verify logic but not the contract with the real dependency (a mock at the DB boundary is a unit test, not an integration test), and ask the user whether to add real-boundary integration tests now (isolated via transaction rollback / in-memory VFS, zero boundary mocks) or later. If no one can answer, write both.
-
-### Verify GREEN - Watch It Pass
-
-**MANDATORY.**
-
-```bash
-npm test path/to/test.test.ts
-```
-
-Confirm:
-- Test passes
-- Other tests still pass
-- Output pristine (no errors, warnings)
-
-**Test fails?** Fix code, not test.
-
-**Other tests fail?** Fix now.
-
-**"Other tests" means the project's suite, not just your file.** A green run of the test you wrote is not a green suite. Before calling the change done, run the project's bare test command (`npm test`, `pytest`, `cargo test`, `go test ./...` — whatever the repo uses) even when your task named one test file. A scope statement bounds the deliverable, not your verification. Any failure that run shows — including one you didn't cause — goes in your report by name. A red test you watched scroll past and didn't mention is a report falsified by omission.
-
-### REFACTOR - Clean Up
-
-After green only:
-- Remove duplication
-- Improve names
-- Extract helpers
-
-Keep tests green. Don't add behavior.
-
-### Repeat
-
-Next failing test for next feature.
-
-## Good Tests
-
-| Quality | Good | Bad |
-|---------|------|-----|
-| **Minimal** | One thing. "and" in name? Split it. | `test('validates email and domain and whitespace')` |
-| **Clear** | Name describes behavior | `test('test1')` |
-| **Shows intent** | Demonstrates desired API | Obscures what code should do |
-
-## Test Design: Finding Errors, Not Confirming Success
-
-Testing is the process of executing a program with the intent of finding errors (Myers, 1979). Design each RED test to be *likely to fail* on a wrong implementation. A test that passes regardless of whether the implementation is correct is not a test — it is noise.
-
-**Exhaustive testing is impossible.** Even for trivial programs, the number of possible input combinations exceeds what can ever be tested completely. This is not a limitation to work around — it is a fundamental constraint that determines your entire approach. Because you cannot test everything, you must choose strategically. Two complementary strategies cover the space:
-
-### Black-box strategy (derive from the spec)
-
-Treat the component as a black box: you know inputs and expected outputs; you do not look at the implementation. Apply before writing each RED test.
-
-**Boundary value analysis** — bugs cluster at edges. For any range, test below, at, and above:
-- Max retries = 3: test 2 failures (still retrying), 3 failures (exhausted), 4 calls (must not happen)
-- Field max length = 255: test 254 chars (valid), 255 (valid), 256 (rejected)
-
-**Equivalence partitioning** — group inputs that behave identically; test one from each group, not ten from one:
-- Email validation: valid format / invalid format / empty / whitespace-only — four groups, four tests
-
-**Error guessing** — target where bugs actually hide:
-- Null / zero / empty inputs
-- Off-by-one conditions (`<` vs `<=`)
-- Concurrent access (two requests hitting the same record)
-- Partial failure (first step succeeds, second throws — is state consistent?)
-
-### White-box strategy (derive from the code)
-
-After GREEN, look at the implementation. Use the code structure to find paths that black-box analysis missed.
-
-**Branch coverage** — every `if`/`else`/`switch` branch exercised at least once. An untested branch is an untested behavior.
-
-**Path coverage** — for functions with multiple conditionals, each combination of branches is a distinct execution path. Test paths that combine edge conditions, not just the most common sequence.
-
-**Condition coverage** — for compound conditions (`if (a && b)`), test each sub-expression independently so a bug that changes `&&` to `||` is caught:
-- `a=true, b=true` / `a=true, b=false` / `a=false, b=true`
-
-**Property-based testing** — for a function with a checkable invariant (round-trip, idempotence, an algebraic law — parsers, serializers, sort/dedup/normalize logic), hand-picked examples under-sample the input space no matter how many you add one at a time. Invoke the `property-based-testing` skill instead of writing more example cases.
-
-Write a new RED test for every uncovered branch or path white-box analysis reveals. If you can only think of happy-path tests, the interface may be hiding its error contracts from callers. Listen to that signal.
-
-## Common Rationalizations
-
-| Excuse | Reality |
-|--------|---------|
-| "Too simple to test" | Simple code breaks. Test takes 30 seconds. |
-| "I'll test after" | Tests written after pass immediately — which proves nothing. They may test the wrong thing, test the implementation instead of the behavior, or miss the edge case you forgot. You never watched it fail, so you never proved it can catch the bug. Test-first forces that failure. |
-| "Tests after achieve same goals (spirit not ritual)" | Tests-after answer "what does this do?"; tests-first answer "what should this do?" Tests written after are biased by the code you already wrote — you verify the cases you remembered, not the ones you'd have discovered. Coverage without proof the tests work. |
-| "Already manually tested" | Manual testing is ad-hoc: no record of what you covered, no way to re-run it when the code changes, easy to forget cases under pressure. "Worked when I tried it" ≠ comprehensive. Automated tests run the same way every time. |
-| "Deleting X hours is wasteful" | Sunk cost fallacy — that time is already spent either way. The real choice: rewrite with TDD (high confidence) vs. keep it and bolt tests on after (low confidence, likely bugs). Keeping code you can't trust is the waste. |
-| "Keep as reference, write tests first" | You'll adapt it. That's testing after. Delete means delete. |
-| "Need to explore first" | Fine. Throw away exploration, start with TDD. |
-| "Test hard = design unclear" | Listen to test. Hard to test = hard to use. |
-| "TDD will slow me down" | TDD IS the pragmatic path: catches bugs before commit, prevents regressions, lets you refactor without fear. "Pragmatic" shortcuts mean debugging in production — slower, not faster. |
-| "Manual test faster" | Manual doesn't prove edge cases. You'll re-test every change. |
-| "Existing code has no tests" | You're improving it. Add tests for existing code. |
-
-## Red Flags - STOP and Start Over
-
-- Code before test
-- Test after implementation
-- Test passes immediately
-- Can't explain why test failed
-- Tests added "later"
-- Rationalizing "just this once"
-- "I already manually tested it"
-- "Tests after achieve the same purpose"
-- "It's about spirit not ritual"
-- "Keep as reference" or "adapt existing code"
-- "Already spent X hours, deleting is wasteful"
-- "TDD is dogmatic, I'm being pragmatic"
-- "This is different because..."
-
-**All of these mean: Delete code. Start over with TDD.**
-
-## Example: Bug Fix
-
-**Bug:** Empty email accepted
-
-**RED**
-```typescript
-test('rejects empty email', async () => {
-  const result = await submitForm({ email: '' });
-  expect(result.error).toBe('Email required');
-});
-```
-
-**Verify RED**
-```bash
-$ npm test
-FAIL: expected 'Email required', got undefined
-```
-
-**GREEN**
-```typescript
-function submitForm(data: FormData) {
-  if (!data.email?.trim()) {
-    return { error: 'Email required' };
-  }
-  // ...
-}
-```
-
-**Verify GREEN**
-```bash
-$ npm test
-PASS
-```
-
-**REFACTOR**
-Extract validation for multiple fields if needed.
-
-## Verification Checklist
-
-Before marking work complete:
-
-- [ ] Every new function/method has a test
-- [ ] Watched each test fail before implementing
-- [ ] Each test failed for expected reason (feature missing, not typo)
-- [ ] Wrote minimal code to pass each test
-- [ ] All tests pass
-- [ ] Output pristine (no errors, warnings)
-- [ ] Tests use real code (mocks only if unavoidable)
-- [ ] Test cases cover boundary values, equivalence classes, and error inputs — not just happy paths
-- [ ] Self-grading check (mandatory when no independent reviewer runs on this change — e.g. a small fix that skips `requesting-code-review`): for every assertion just written, ask "would this fail if the implementation were subtly wrong — off-by-one, inverted condition, wrong error code, swallowed exception?" An assertion that can't clear that bar is exactly what `test-quality-reviewer` exists to catch (testing a mock, trivial assertion, happy-path-only, asserting an implementation detail) — rewrite it now, before commit, since no one else will check
-- [ ] Test-strength gate: mutation score meets the threshold (Stryker/PIT/mutmut), not just line coverage — a green suite with a low mutation score is tautological (`verification-before-completion` Test-Strength Gate)
-- [ ] Every public construct has full docstring, `@spec_id`, `@req_id` (code-documentation)
-- [ ] Linter gate passed: format check + lint + type check for this language — zero issues, no new suppressions (run `verification-before-completion` linter gate, dispatch `linter-reviewer`)
-- [ ] If component has external dependencies: real-boundary integration tests written (no mocks at the dependency boundary, cheap rollback/in-memory isolation)
-
-Can't check all boxes? You skipped TDD. Start over.
-
-## When Stuck
-
-| Problem | Solution |
-|---------|----------|
-| Don't know how to test | Write wished-for API. Write assertion first. Ask your human partner. |
-| Test too complicated | Design too complicated. Simplify interface. |
-| Must mock everything | Code too coupled. Use dependency injection. |
-| Test setup huge | Extract helpers. Still complex? Simplify design. |
-
-## Debugging Integration
-
-Bug found? Write failing test reproducing it. Follow TDD cycle. Test proves fix and prevents regression.
-
-Never fix bugs without a test.
-
-## Writing Good Tests
-
-When writing or changing any test, read [writing-good-tests.md](writing-good-tests.md) for the rules that keep tests honest:
-- Name the production change that would make the test fail — before writing it
-- Assert on real behavior, never on mock behavior
-- Keep test-only code in test utilities, out of production classes
-- Understand a dependency's side effects before mocking it
-
-## Final Rule
-
-```
-Production code → test exists and failed first
-Otherwise → not TDD
-```
-
-No exceptions without your human partner's permission.
----
-
-## Completion Report
-
-When this skill's work is done, report to the user in chat — do not let a commit
-message be the only trace of what happened:
-
-- **Produced:** what was created or changed (artifact type + exact path).
-- **Verdict:** the reviewer's PASS / NEEDS WORK / BLOCKED result, if a gate ran.
-- **Coverage:** which spec REQ / NFR this satisfies, where applicable.
-- **Next:** the next step in the flow, or "ready for review / merge".
-
-One line per item is enough. The point is that the user sees what shipped and
-its verdict without having to read the diff.
+# Test-Driven Development & Test Authoring
+
+Every test exists to catch a realistic coding mistake at the cheapest deterministic boundary that can observe it. Map affected callers and existing tests **before** editing so passing one local test never breaks unseen callers, and watch every fault-catching test fail for the expected reason before trusting it.
+
+## 1. Map Callers & Affected Tests First (`Graph Impact`)
+
+- **Check blast radius before writing RED or code:** use repo graph/impact tools (`Scout changes_affected_tests`, `codebase-memory`, LSP references, or the repo's targeted test selector) to identify callers and existing covering tests.
+- **Run affected tiers, not blind extremes:** neither trust a single new test file in isolation when shared callers exist, nor kick off a multi-hour whole-monorepo suite when the repo provides module/impact selection (e.g., `virgo-verdict`, Gradle module tasks, affected-test runners). Report every observed test failure by name, including pre-existing ones.
+
+## 2. Match the Loop to the Job
+
+| Job | Loop | Non-Negotiable Check |
+|---|---|---|
+| **New feature or behavior change** | `RED -> Verify RED -> Minimal GREEN -> Affected GREEN -> REFACTOR` | Watch `RED` fail because the behavior is missing (not a compile/setup typo). Implement the smallest complete code (`ponytail`) to pass, verify affected callers stay green, then refactor while green. |
+| **Bug fix** | `Caller-Boundary RED -> Fix GREEN (+ Adjacent Case)` | Reproduce at the **public/caller boundary where the bug occurred** (`RED` before fix -> `GREEN` after), paired with **at least one adjacent input** in the same broken partition so narrow `if (x == trigger)` patches fail. On races, hold the window open with a deterministic latch/barrier or schedule checker (`Lincheck` / `Loom`), never `sleep()`. |
+| **Legacy refactor (untested code)** | `GREEN Pinning First -> Structural Moves` | Write characterization/pinning tests that **pass on current behavior first** before moving code — never invent fake "watch it fail" theater on existing code, and never use self-stamped snapshots to "verify" brand-new code. |
+| **Unknown API / UI exploration** | `Throwaway Spike -> Real RED/GREEN` | If external behavior is unknown, build a small probe to learn reality first, then discard or re-verify the real implementation via `RED -> GREEN`. |
+
+## 3. Pick the Right Check Type (Examples, Properties, Metamorphic, Differential)
+
+- **Specific rule or threshold -> Literal Example / Boundary Table:**
+  - Cover `T - 1`, `T`, and `T + 1` (plus `0` / `1` / `max` edges), folding partitions of the same behavior into one `check(input, want)` helper or parameterized table instead of copy-pasted test bodies.
+  - **Derive `want` by hand:** use literal expected values or hand-checked fixtures — never compute `expected` by calling the code under test or its helpers.
+- **Universal law or parser -> Property-Based / Fuzz Generator:**
+  - Whenever code obeys a general invariant — **round-trip** (`decode(encode(x)) == x`), **idempotence** (`f(f(x)) == f(x)`), **structural conservation** (sortedness, count/sum preservation, no duplicates), **algebraic law**, or **untrusted-input parsing** — use generated inputs instead of piling up hand-typed examples that miss Unicode, overflow, and nested edges.
+  - Detect the repo's generator/fuzz tool from manifests (`Hypothesis`, `fast-check`, `jqwik`/`kotest-property`, `proptest`, `go test -fuzz`, `libFuzzer`) and check live syntax via `Context7` when unsure.
+  - **Keep properties non-vacuous:** state the invariant in one plain sentence, verify it fails on a deliberately broken implementation (never assert only type/non-null or `f(x) == f(x)`), and **commit every shrunk counterexample as a permanent deterministic regression test**.
+  - **Critical-core escalation:** when that invariant guards crypto, auth/authz, money, consensus/ordering, or `unsafe`/memory safety, consider escalating from random sampling to `formal-verification` (bounded model checking or deductive proof).
+- **Hard-to-compute single output -> Metamorphic or Differential Check:**
+  - Check a known relation across transformed inputs (`f(transform(x))` vs `f(x)`) or compare a fast/complex path against a simple, independent reference model.
+
+## 4. Public Contract Entry, Honest Fakes & Determinism
+
+- **Enter through the public contract over fast seams:** test caller-visible behavior, not incidental private helpers or framework internals (if an internal refactor with identical behavior breaks the test, it is a change detector). Separate pure compute/state transitions from I/O (*functional core, imperative shell*) so most tests run in memory in `<10 ms` with zero mocks; if public behavior requires poking private state or sleeping to observe, fix the production seam first.
+- **Mock only slow/external boundaries — and mock below needed side effects:**
+  1. Check every real side effect of a dependency before replacing it; mock the external transport/process layer *below* any state side effects your test depends on.
+  2. Mirror the **complete real payload/schema** in fakes and wire fixtures so downstream missing-field/`null` bugs cannot hide.
+  3. **Never assert on the mock itself** — assert caller-visible output/state (or an unreturned outgoing command across a real external boundary).
+  4. Keep test-only helpers and teardown in test utilities, never as test-only methods on production classes.
+  5. For real DB/filesystem/wire/IPC adapters, write boundary integration tests against a real local engine (temp/in-memory DB with rollback, local wire server) rather than mocking the client being adapted.
+- **Zero nondeterminism:** use fake/virtual clocks, structured concurrency (`TestScope`), logged seeds, isolated temp/DB state, and full teardown restoration of globals/flags — never `sleep()`, wall clock, shared mutable singletons, `logcat`/stdout scraping, or `@Retry` masks.
+
+## 5. Pre-Commit Mental Mutation Check
+
+Before finishing (especially on small changes where `test-quality-reviewer` is not run):
+1. Mentally flip `<` <-> `<=`, invert each key condition, skip the state write/rollback, or return an empty default — **does at least one test fail for each realistic mistake?**
+2. Could any duplicate or over-heavy test be collapsed or narrowed to a faster hermetic seam with zero loss of mistake-catching power? Trim it before committing.

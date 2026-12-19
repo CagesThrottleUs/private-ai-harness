@@ -103,7 +103,6 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | `subagent-driven-development` | Running a plan with a fresh subagent per task | Implemented, reviewed tasks with a progress ledger |
 | `dispatching-parallel-agents` | Two or more independent tasks | Concurrent subagents with clean hand-offs |
 | `git-worktrees` | Creating a sibling worktree, delta-seeding its env via CoW/shared caches, syncing `main` or a branch, or cleaning up by PR status | A sibling `../<repo>-<slug>` workspace, synced components/builds, or donor-safe PR cleanup |
-| `test-driven-development` | Implementing any feature or fix | Red, green, refactor: each test seen failing before the code |
 | `refactoring` | Code works but has the wrong shape | Behavior-preserving moves, one per micro-commit, tests green after each |
 | `code-documentation` | Writing or changing a public construct | Full docs with requirement traceability |
 | `formal-verification` | A critical core (crypto, auth, money, consensus, `unsafe`) in a language with a verifier | A machine-checked proof against the live toolchain |
@@ -112,7 +111,7 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 
 | Tool | Use when | You get |
 |---|---|---|
-| `property-based-testing` | A function has a checkable invariant (round-trip, idempotence, an algebraic law) | Generated property and fuzz tests instead of hand-picked examples |
+| `test-driven-development` | Writing or changing any production code, bug fix, refactor, or test | Graph-impact caller check first, the right loop (`RED->GREEN`, caller bug repro + adjacent case, or legacy pinning), and the sharpest check (examples, property/fuzz, metamorphic, differential) over fast hermetic seams |
 
 ### Review
 

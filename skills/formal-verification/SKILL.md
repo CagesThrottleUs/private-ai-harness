@@ -4,11 +4,10 @@ description: >
   Use for a critical-core slice — cryptography, authentication/authorization, monetary
   arithmetic, consensus/replication invariants, memory-safety of unsafe blocks — written
   in a language with a real verifier (Rust/Verus, Dafny, Ada/SPARK, C/Frama-C, Java/OpenJML
-  for full deductive proof; C++/CBMC/ESBMC for bounded model checking). Escalates a
-  property-based-testing invariant into a machine-checked proof: writes requires/ensures
+  for full deductive proof; C++/CBMC/ESBMC for bounded model checking). Escalates a `test-driven-development` property invariant into a machine-checked proof: writes requires/ensures
   contracts, discharges proof obligations against a live toolchain (version confirmed by
   web search at invocation, because verifier syntax churns fast), and blocks on undischarged
-  obligations. Falls back cleanly to property-based-testing + deterministic-simulation-testing
+  obligations. Falls back cleanly to `test-driven-development` (property/fuzz + seeded simulation)
   when no verifier exists for the language. Runs formal-verification-reviewer. Never claims a
   proof the toolchain did not produce.
 ---
@@ -36,7 +35,7 @@ Two conditions must BOTH hold, or this skill does not run:
 1. **Critical-core.** The change touches at least one of: cryptography, auth/authz
    decisioning, monetary or accounting arithmetic, consensus/replication/ordering
    invariants, or the safety of an `unsafe`/FFI block. If it is not
-   catastrophic-if-wrong, exit — route to `property-based-testing`.
+   catastrophic-if-wrong, exit — route to `test-driven-development` (§3 property/fuzz checks).
 
 2. **A verifier exists for the language.** Use the tier table:
 
@@ -49,11 +48,10 @@ Two conditions must BOTH hold, or this skill does not run:
    - **Full deductive:** proceed. You may state "proven for all inputs."
    - **Bounded (C++ especially):** proceed, but you MUST state the bound and MUST
      NOT claim an unbounded proof. A CBMC/ESBMC pass says "no violation up to
-     bound N," nothing more. Pair it with property-based-testing for the
+     bound N," nothing more. Pair it with `test-driven-development` property/fuzz checks for the
      unbounded tail.
    - **None:** exit immediately. Emit: "No deductive verifier for `<lang>`;
-     escalating the invariant to `property-based-testing` and, for concurrent or
-     distributed cores, `deterministic-simulation-testing` instead." Do not
+     escalating the invariant to `test-driven-development` (property/fuzz + seeded simulation) instead." Do not
      fabricate a proof. This exit is a success, not a failure.
 
 Record the eligibility decision (both conditions, the tier, the fallback if any)
@@ -78,7 +76,7 @@ version-unconfirmed — the reviewer will re-confirm.
 ## Step 2 — Fix the specification boundary
 
 Take the formal spec from `spec-quality-gate` (or the invariant from a
-`property-based-testing` escalation). Split its properties:
+`test-driven-development` property check). Split its properties:
 
 - **Proof-worthy** — small, stable, catastrophic-if-wrong. These get contracts.
 - **Test-worthy** — everything else. These stay in tests. Do not gold-plate.
@@ -98,7 +96,7 @@ that sentence is what the system actually requires.
    Bounded retries — do not loop forever.
 4. If obligations remain undischarged after the retry budget: **do not ship a
    partial claim.** Either escalate to a human prover, or downgrade the
-   unprovable property to property-based-testing and record why. A green build
+   unprovable property to `test-driven-development` property/fuzz checks and record why. A green build
    with silently-skipped obligations is worse than no proof.
 
 ## Step 4 — Emit a machine-readable verdict
@@ -132,11 +130,9 @@ a wrong spec is a Critical finding.
 
 ## Relationship to neighbouring skills
 
-- **`property-based-testing`** is the on-ramp and the fallback. A PBT invariant
-  that survives thousands of cases is the natural candidate to escalate to a
-  proof; a language with no verifier sends the invariant back to PBT.
-- **`deterministic-simulation-testing`** covers concurrent/distributed cores
-  where a single-function proof is not the right shape.
+- **`test-driven-development`** is the on-ramp and the fallback: its property/fuzz
+  and seeded-simulation checks find counterexamples cheaply, and receive any
+  invariant whose language has no deductive verifier.
 - **`spec-quality-gate`** owns the formal-but-prose spec; this skill turns the
   proof-worthy subset into machine-checked contracts.
 - **`pr-review-non-negotiables`** #1 (backward compat) and #3 (performance) name

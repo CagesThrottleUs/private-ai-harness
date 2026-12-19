@@ -52,7 +52,7 @@ than proving it; each one narrows the guarantee and must be justified.
 - **Bounded tier (CBMC/ESBMC, typically C++):** `bound` MUST be a concrete number
   and the artifact MUST NOT claim an unbounded proof. A bounded result stated as
   "proven" is a **Critical** finding — it overclaims. Confirm the unbounded tail
-  is routed to property-based-testing.
+  is routed to `test-driven-development` property/fuzz checks.
 
 ## D4 — Specification correctness (primary)
 

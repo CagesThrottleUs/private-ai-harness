@@ -216,7 +216,7 @@ a ledger file, not only in todos.
 - Skip documentation on public constructs — `code-documentation` required before committing
 - Skip `first-principles` / `ponytail` discipline before committing — catches speculative code, over-engineering, and weak verification
 - Silently skip real-boundary integration tests after a task that creates a component with external dependencies — a unit test with a mock DB does not verify the contract with the real database. Say so and ask the user whether to add it now; if no one can answer, add it
-- Silently skip `property-based-testing` for a function with a checkable invariant (round-trip, idempotence, algebraic law) — hand-picked examples under-sample the input space no matter how many are added one at a time. Say so and ask
+- Silently skip property-based / fuzz checks (`test-driven-development` §3) for a function with a checkable invariant (round-trip, idempotence, algebraic law) — hand-picked examples under-sample the input space no matter how many are added one at a time. Say so and ask
 - Silently skip seeded deterministic simulation / bounded model checking after a task implementing a concurrent/distributed component — a passing example-based concurrency test proves one interleaving worked, not that the rare multi-fault interleaving that actually breaks it was ever tried. Say so and ask
 - Silently skip `observability-standards` after a task that creates an API endpoint or service component — a deployed endpoint without metrics and a runbook is a production liability. Say so and ask; if no one can answer, list it in the final summary
 - Skip the final whole-branch review — it is the only review gate this
@@ -243,10 +243,9 @@ a ledger file, not only in todos.
 - **requesting-code-review** - Code review template for the final whole-branch review
 
 **Subagents should use:**
-- **test-driven-development** - Subagents follow TDD for each task
+- **test-driven-development** - Subagents follow `test-driven-development` for each task (including property/fuzz generators for invariant-bearing functions)
 - **ponytail** - Existing codebase construct -> stdlib -> installed dep -> smallest complete diff
 - **code-documentation** - Document every public construct written before committing (spec_id, req_id, full docstring)
-- **property-based-testing** - During TDD's white-box step, for any function with a checkable invariant (round-trip, idempotence, algebraic law): generate inputs instead of hand-picking examples
 - **observability-standards** - After any task that creates an API endpoint or service component: instrument structured logging, golden signal metrics, SLOs, alert rules, and runbooks
 
 **Alternative workflow:**
