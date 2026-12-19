@@ -129,19 +129,18 @@ If a branch flip survives every test: determine whether **an assertion is missin
 **Blast Radius:** High (durable/security/contract) | Medium | Low (stateless/local)
 
 ## 1. Surviving Bug Risks (Missing or Blind Oracles)
-### Critical / Important
-- `file:line` — `<test or untested production symbol>` — [<3a–3n / Paradigm / Mutant Survived>]
+- `[blocker | critical | high | med | low]` `file:line` — `<test or untested production symbol>` — [<3a–3n / Paradigm / Mutant Survived>]
   - **Surviving fault:** <concrete wrong implementation or branch flip that still passes>
   - **Impact & why:** <user/data/caller failure if it escapes>
   - **Smallest sufficient check:** <cheapest oracle + boundary that kills it>
 
 ## 2. CI & Maintenance Tax Cuts (`DELETE / COLLAPSE / NARROW BOUNDARY`)
-- `test_file:line` — `<test_name>` — [`DELETE` | `COLLAPSE` | `NARROW BOUNDARY` | `ISOLATE` | `MAKE DETERMINISTIC` | `EXTRACT CHECK`]
+- `[blocker | critical | high | med | low]` `test_file:line` — `<test_name>` — [`DELETE` | `COLLAPSE` | `NARROW BOUNDARY` | `ISOLATE` | `MAKE DETERMINISTIC` | `EXTRACT CHECK`]
   - **Tax paid:** <redundant partition / heavy boundary / cache-busting fan-in / flake retry risk / duplicated setup>
   - **Action:** <exact cut, merge, or boundary demotion with zero loss of fault detection>
 
 ## 3. Production Seam Defects (`3k` — Fix the Interface, Not the Mocks)
-- `prod_file:line` — `<symbol>` — <why public contract blocks clean/deterministic testing + minimal seam fix>
+- `[high | med]` `prod_file:line` — `<symbol>` — <why public contract blocks clean/deterministic testing + minimal seam fix>
 
 ## 4. Future Impact & Cannot-Verify Notes
 - **Compounding risks:** <brittleness, concurrency/scale gaps, or CI trajectory warnings>
@@ -156,8 +155,10 @@ If a branch flip survives every test: determine whether **an assertion is missin
 ## Artifact Claims & Calibration
 
 - **Author claims never downgrade severity:** Comments like `"kept simple"` or `"covered by integration"` are hypotheses; verify against actual assertions and boundaries.
-- **Severity tracks real risk & cost:**
-  - **Critical:** Blocks merge — untested high-blast-radius fault path, missing `Red-on-Base` bug-fix regression, self-stamped unverified snapshot/mock-echo masking broken behavior, boundary mock in an integration test, or nondeterministic flake bomb in pre-submit CI.
-  - **Important:** Surviving boundary/error mutant on non-trivial logic, refactor-ossifying internal coupling, or heavy-boundary test paying major CI tax for pure logic.
-  - **Advisory:** Minor `check()` helper consolidation or low-blast-radius polish.
+- **Unified severity scale (`blocker -> critical -> high -> med -> low`):**
+  - **blocker:** Must not merge — self-mocking/stub-echo or tampered assertion masking broken behavior, boundary mock in an integration test claiming real I/O, cross-test state/exception leak bomb in CI, or untested data-loss/security/corruption path (`FAILING`).
+  - **critical:** Realistic wrong caller/user behavior can survive unnoticed, missing `Red-on-Base -> Green-on-Head` bug-fix regression (+ adjacent case), or self-stamped unverified snapshot on brand-new code (`FAILING`).
+  - **high:** Fragile or costly — surviving boundary/error mutant (`T - 1 / T / T + 1`) on non-trivial logic, oversized E2E/device boundary where `<10 ms` hermetic check suffices, refactor-ossifying private-helper coupling, or retry rule masking flake (`NEEDS WORK` unless explicitly accepted).
+  - **med:** Maintainability or clarity drag — duplicated raw setup wanting a `check()`/builder helper, bundled assertion roulette (`3e`), or moderate partition overlap.
+  - **low:** Optional polish / nit (`med` and `low` allow `QUALITY PASS`).
 - **Clean means clean:** When tests kill the plausible faults at the smallest sufficient boundary with deterministic setup, report `QUALITY PASS` with zero phantom nitpicks.
