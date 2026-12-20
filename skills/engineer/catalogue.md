@@ -105,13 +105,12 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | `git-worktrees` | Creating a sibling worktree, delta-seeding its env via CoW/shared caches, syncing `main` or a branch, or cleaning up by PR status | A sibling `../<repo>-<slug>` workspace, synced components/builds, or donor-safe PR cleanup |
 | `refactoring` | Code works but has the wrong shape | Behavior-preserving moves, one per micro-commit, tests green after each |
 | `code-documentation` | Writing or changing a public construct | Full docs with requirement traceability |
-| `formal-verification` | A critical core (crypto, auth, money, consensus, `unsafe`) in a language with a verifier | A machine-checked proof against the live toolchain |
 
 ### Test
 
 | Tool | Use when | You get |
 |---|---|---|
-| `test-driven-development` | Writing or changing any production code, bug fix, refactor, or test | Graph-impact caller check first, the right loop (`RED->GREEN`, caller bug repro + adjacent case, or legacy pinning), and the sharpest check (examples, property/fuzz, metamorphic, differential) over fast hermetic seams |
+| `test-driven-development` | Writing or changing any production code, bug fix, refactor, or test | Graph-impact caller check first, the right loop (`RED->GREEN`, caller bug repro + adjacent case, or legacy pinning), and the sharpest check (examples, property/fuzz, exhaustive state/interleaving, metamorphic, differential) over fast hermetic seams |
 
 ### Review
 
@@ -196,7 +195,6 @@ file and returns only the verdict.
 | `test-quality-reviewer` | Any test or diff coverage (unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, seeded simulation/chaos, E2E/visual/a11y, tail-perf): RIPR bug falsification + CI/maintenance cost cuts | `BASE_SHA`, `HEAD_SHA` | opus |
 | `language-expert-reviewer` | Behavior, invariants, and language fit, judged by a veteran of that language | `LANGUAGE`, `STANDARD`, `SCOPE` (+ SHAs for a diff) | opus |
 | `full-project-reviewer` | A whole-codebase audit: quality, docs, security, reliability, performance | none (whole repo) | opus |
-| `formal-verification-reviewer` | The proof discharges on the live verifier and proves the right spec | `VERDICT_PATH`, `SOURCE_PATH` | opus |
 | `linter-reviewer` | The right linter and type checker ran, zero output, no new suppressions | `PROJECT_ROOT`, `CHANGED_FILES` | sonnet |
 
 ### Ship and operate

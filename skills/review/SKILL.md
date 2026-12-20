@@ -78,7 +78,6 @@ the spawned agent's instructions.
 | `feature-flag-reviewer` | Flag registry | When feature flags are added or changed |
 | `iac-reviewer` | `infra/` | When IaC is added or changed |
 | `database-erd-reviewer` | ERD files | When ERD is written or updated |
-| `formal-verification-reviewer` | Proof verdict and source | Proof obligations, correct specification, bounded vs unbounded claims |
 | `incident-response-reviewer` | IR docs | When IR docs are created/updated |
 | `production-readiness-reviewer` | Production readiness report | Evidence for service levels, capacity, rollback, operations, testing and security |
 | `onboarding-reviewer` | `wiki/ONBOARDING.md` | When onboarding guide is written or updated |

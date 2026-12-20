@@ -1,6 +1,6 @@
 ---
 name: test-driven-development
-description: Use when writing or changing any production code, bug fix, refactor, or test — maps impacted callers and tests first, runs the right test loop (RED->GREEN, caller bug repro, or legacy pinning), and chooses the sharpest check (example, property/fuzz, metamorphic, differential) at the cheapest hermetic boundary.
+description: Use when writing or changing any production code, bug fix, refactor, or test — maps impacted callers and tests first, runs the right test loop (RED->GREEN, caller bug repro, or legacy pinning), and chooses the sharpest check (example, property/fuzz, exhaustive state/interleaving, metamorphic, differential) at the cheapest hermetic boundary.
 ---
 
 # Test-Driven Development & Test Authoring
@@ -21,7 +21,7 @@ Every test exists to catch a realistic coding mistake at the cheapest determinis
 | **Legacy refactor (untested code)** | `GREEN Pinning First -> Structural Moves` | Write characterization/pinning tests that **pass on current behavior first** before moving code — never invent fake "watch it fail" theater on existing code, and never use self-stamped snapshots to "verify" brand-new code. |
 | **Unknown API / UI exploration** | `Throwaway Spike -> Real RED/GREEN` | If external behavior is unknown, build a small probe to learn reality first, then discard or re-verify the real implementation via `RED -> GREEN`. |
 
-## 3. Pick the Right Check Type (Examples, Properties, Metamorphic, Differential)
+## 3. Pick the Right Check Type (Examples, Properties, Exhaustive State, Metamorphic, Differential)
 
 - **Specific rule or threshold -> Literal Example / Boundary Table:**
   - Cover `T - 1`, `T`, and `T + 1` (plus `0` / `1` / `max` edges), folding partitions of the same behavior into one `check(input, want)` helper or parameterized table instead of copy-pasted test bodies.
@@ -30,7 +30,9 @@ Every test exists to catch a realistic coding mistake at the cheapest determinis
   - Whenever code obeys a general invariant — **round-trip** (`decode(encode(x)) == x`), **idempotence** (`f(f(x)) == f(x)`), **structural conservation** (sortedness, count/sum preservation, no duplicates), **algebraic law**, or **untrusted-input parsing** — use generated inputs instead of piling up hand-typed examples that miss Unicode, overflow, and nested edges.
   - Detect the repo's generator/fuzz tool from manifests (`Hypothesis`, `fast-check`, `jqwik`/`kotest-property`, `proptest`, `go test -fuzz`, `libFuzzer`) and check live syntax via `Context7` when unsure.
   - **Keep properties non-vacuous:** state the invariant in one plain sentence, verify it fails on a deliberately broken implementation (never assert only type/non-null or `f(x) == f(x)`), and **commit every shrunk counterexample as a permanent deterministic regression test**.
-  - **Critical-core escalation:** when that invariant guards crypto, auth/authz, money, consensus/ordering, or `unsafe`/memory safety, consider escalating from random sampling to `formal-verification` (bounded model checking or deductive proof).
+- **Small state machine, permission matrix, or async flow -> Exhaustive Sequence / Schedule Check:**
+  - When high-consequence logic has a finite set of inputs or **out-of-order outside events** (mode switches, user cancel/back, retries, late callbacks from an earlier job), loop **all `N`-step event sequences or boolean combinations** in a fast in-memory test (or a schedule explorer like `Lincheck` / `Loom` for shared-memory threads) and assert the never-break rule after every step.
+  - **No vacuous rules or assumed-away faults:** write the never-break rule in plain words first, do not filter out invalid/late event orderings in test setup if production code must handle them, and confirm breaking one transition makes the loop fail with the shortest trace.
 - **Hard-to-compute single output -> Metamorphic or Differential Check:**
   - Check a known relation across transformed inputs (`f(transform(x))` vs `f(x)`) or compare a fast/complex path against a simple, independent reference model.
 

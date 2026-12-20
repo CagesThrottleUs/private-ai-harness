@@ -41,7 +41,6 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `ci-pipeline-setup` | `/ci-pipeline-setup` | After worktree creation — platform-agnostic pipeline spec + config for GitHub Actions/GitLab CI/Jenkins/CircleCI/Azure DevOps/Bitbucket |
 | `deployment-workflow` | `/deployment-workflow` | Before PR deployment-ready — deployment strategy, zero-downtime migration checklist, rollback procedure, smoke tests, release notes |
 | `api-contract-first` | `/api-contract-first` | Before any handler/gRPC implementation — OpenAPI 3.1 or .proto spec, Spectral linting, Prism mock server, CI lint job; hard gate before handler code |
-| `formal-verification` | `/formal-verification` | Risk-gated critical-core proof (crypto, auth/authz, money, consensus, `unsafe`) in a language with a verifier — full-deductive (Rust/Verus, Dafny, Ada/SPARK, C/Frama-C, Java/OpenJML) or bounded (C++/CBMC·ESBMC); escalates a `test-driven-development` property invariant to a machine-checked contract, web-confirms the toolchain, falls back to `test-driven-development` property/fuzz checks when no verifier exists; runs `formal-verification-reviewer` |
 | `observability-standards` | `/observability-standards` | After first API endpoint — OTel structured logging, golden signal metrics, SLO doc, alert rules, per-alert runbooks |
 | `github-workflows` | `/github-workflows` | GH Actions and PR workflow patterns |
 | `high-level-design` | `/high-level-design` | After spec-quality-gate — C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs |
@@ -75,7 +74,7 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `systematic-debugging` | `/systematic-debugging` | Scientific debugging with condition-based waiting |
 | `teacher` | `/teacher` | Learning track, separate from build work, that checks and deepens your own understanding — evidence-maps actual vs. ideal solution (cited, no hand-waving), Socratic-questions the drift without ever stating the fix, assigns near/far transfer exercises, grades on return, logs for spaced re-quizzing |
 | `engineer` | `/engineer` | Front door to the tool catalogue — browse it, run a named skill or subagent, or describe a problem and get the fewest fitting tools with a reason each; does only what was asked and suggests next tools instead of chaining |
-| `test-driven-development` | `/test-driven-development` | Unified test authoring & TDD — caller/test graph impact check first, job-matched loops (`RED->GREEN`, caller bug repro + adjacent case, legacy pinning), example + property/fuzz + metamorphic + differential checks, and hermetic seam discipline |
+| `test-driven-development` | `/test-driven-development` | Unified test authoring & TDD — caller/test graph impact check first, job-matched loops (`RED->GREEN`, caller bug repro + adjacent case, legacy pinning), example + property/fuzz + exhaustive state/interleaving + metamorphic + differential checks, and hermetic seam discipline |
 | `git-worktrees` | `/git-worktrees` | Sibling worktree lifecycle (`../<repo>-<slug>`): CoW/cache delta-seeding without mutating `main`, repo-convention commit + build sync, and PR-status donor-safe cleanup |
 | `using-superpowers` | `/using-superpowers` | Leverage MCP tools effectively |
 | `verification-before-completion` | `/verification-before-completion` | Verify before marking done |
@@ -98,7 +97,6 @@ reviewer prompts do not drift between hosts.
 | `security-reviewer` | Threat modeling, attack surface, auth/authz chains |
 | `spec-impl-reviewer` | Verify implementation satisfies each REQ statement |
 | `test-quality-reviewer` | Two-sided test quality & CI-economics gate across unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, simulation/chaos, E2E/visual/a11y, and perf tests |
-| `formal-verification-reviewer` | Verify a proof discharges against the live toolchain, no obligation is silently skipped, bounded results don't overclaim, and the specification proven is the correct one |
 | `full-project-reviewer` | Holistic audit across quality, security, reliability, performance |
 | `language-expert-reviewer` | Language-veteran review: type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety — C++/Rust/Python/TS/Go/Java |
 | `business-context-reviewer` | Business context quality gate — problem statement user-focused, JTBD complete, metrics measurable with baselines, compliance explicit, non-goals present, stakeholders mapped |
