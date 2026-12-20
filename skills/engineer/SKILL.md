@@ -3,7 +3,7 @@ name: engineer
 description: >
   Front door to the harness catalogue of skills and subagents. Invoke as
   /engineer to browse the catalogue, /engineer <job> (understand, define,
-  design, build, test, review, ship, measure, learn) to see one group,
+  design, build, test, review, ship, learn) to see one group,
   /engineer <tool> to run that skill or subagent directly, or /engineer
   <request> to have the best-fitting tools picked for a problem. A library, not
   a pipeline: a tool runs only when it fits what was asked.
@@ -32,12 +32,12 @@ grouped by the job it does. Read it before choosing.
 ## Picking tools for a request
 
 1. **Name the job.** Say what the request needs: understand, learn, define,
-   design, build, test, review, ship, or measure. One request can span two.
+   design, build, test, review, or ship. One request can span two.
 2. **Pick the fewest tools that do it**, usually one or two. For each, one
    line: tool, why it fits, what it produces. When the choice was close, name
    the runner-up and why you passed on it.
 3. **Do what was asked, no more.** Don't add stages the request didn't ask
-   for (a design doc, CI setup, load tests, a readiness review) just because
+   for (a design doc, a separate review pass, or extra scaffolding) just because
    one tool usually comes before or after another.
 4. **Treat prerequisites as advice.** A tool may say it works best after
    another. If that hasn't happened, tell the user what the earlier tool
@@ -81,11 +81,12 @@ conversation; read the verdict first, then the file if needed.
   basis). If the user couldn't teach it to someone else from your explanation,
   you aren't done.
 - **When checking the user's own reasoning or code, point and ask.** Say where
-  it breaks and ask why; give the fix only when asked. In Anthropic's 2026
-  randomized trial, developers who leaned on AI to debug their code scored 24%
-  on a follow-up comprehension quiz. Those who asked conceptual questions, or
-  questioned generated code until they understood it, scored 65–86%
-  ([source](https://www.anthropic.com/research/AI-assistance-coding-skills)).
+  it breaks and ask why; give the fix only when asked. In
+  [Shen & Tamkin's 2026 randomized trial](https://arxiv.org/html/2601.20245v3),
+  developers using AI scored 15.4 percentage points lower (`4.15/27`) on a
+  follow-up comprehension quiz than those coding unaided; observational usage
+  patterns showed conceptual probing and interrogating generated code preserved
+  comprehension while passive delegation and AI-delegated debugging eroded it.
 - **Let them predict first.** Before revealing a test result, a root cause, or
   a review verdict that the user is reasoning about, give them the chance to
   say what they expect. Scored predictions are how judgment gets calibrated.

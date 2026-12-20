@@ -1,11 +1,11 @@
 ---
 name: review
-description: Use when requesting a codebase or PR review, choosing suitable reviewer agents, or checking a specific review artifact such as security, tests, CI, or an API contract.
+description: Use when requesting a codebase, PR, test, scenario, security, language, or HLD review, or choosing suitable reviewer subagents for a diff or repository.
 ---
 
 # Review Orchestrator
 
-Single entry point for all reviews. Routes to the right agent(s), collects required inputs, dispatches in parallel where possible, and aggregates results.
+Single entry point for all reviews. Routes to the right reviewer subagent(s), collects required inputs, dispatches in parallel where warranted, and aggregates results.
 
 ---
 
@@ -14,95 +14,54 @@ Single entry point for all reviews. Routes to the right agent(s), collects requi
 | Command | What runs |
 |---------|-----------|
 | `/review` | Asks which type, then routes |
-| `/review pr` | PR diff review (5 dimensions + spec gate + traceability) |
-| `/review spec` | Spec-vs-implementation (does code satisfy REQ criteria?) |
-| `/review tests` | Test quality (meaningful assertions, TC coverage, mutation resistance) |
-| `/review security` | Adversarial security review (threat model, OWASP, future attack surface) |
-| `/review full` | Full project review (all dimensions, whole codebase) |
-| `/review all` | Full PR-scoped suite (pr + applicable spec/tests/security in parallel); use for multi-dimension feature PRs, not as a default tax on small single-concern PRs |
+| `/review pr` | PR diff review (`pr-reviewer`) |
+| `/review tests` | Test quality & CI-economics review (`test-quality-reviewer`) |
+| `/review scenarios` | Pre-code test scenario review (`test-scenario-reviewer`) |
+| `/review security` | Adversarial security review (`security-reviewer`) |
+| `/review lang` | Language-veteran review (`language-expert-reviewer`) |
+| `/review hld` | High-level design review (`hld-reviewer`) |
+| `/review lint` | Linter & type-check gate (`linter-reviewer`) |
+| `/review full` | Full project review (`full-project-reviewer` — whole codebase) |
+| `/review all` | Full PR-scoped suite (`pr-reviewer` + applicable `test-quality-reviewer` / `security-reviewer` in parallel); use for multi-dimension PRs, not as a default tax on small single-concern PRs |
 | `/review auto` | Publish every available reviewer and its purpose, then choose and run applicable reviewers on the requested codebase or diff |
-| `/review lang` | Language-expert review (10 dimensions — type system, UB, idioms, ownership, concurrency, etc.) |
-| `/review ci` | CI/CD pipeline review (stage completeness, security hygiene, coverage gate, DORA readiness) |
-| `/review hld` | High-level design review (C4, tech selection, STRIDE, failure modes, capacity, ADRs) |
-| `/review observability` | Observability setup review (OTel logging, golden signals, SLO quality, alert design, runbooks) |
-| `/review deployment` | Deployment artifacts review (rollback, DB migration safety, smoke tests, runbook, release notes) |
-| `/review integration` | Integration test review (no mocks at boundary, isolation, Testcontainers, contract tests) |
-| `/review api` | API contract review (OpenAPI 3.1 / .proto — completeness, errors, security, breaking changes) |
-| `/review e2e` | E2E test review (critical journeys, selector quality, no hardcoded waits, POM, CI) |
-| `/review flags` | Feature flag review (naming, registry completeness, CI hygiene, safe defaults) |
-| `/review iac` | IaC configuration review (pinned versions, remote state, sensitive vars, tfsec) |
-| `/review schema` | Database ERD review (PKs, FKs, crow's foot, no float money, index strategy) |
-| `/review visual` | Visual regression test review (screenshots, animations off, baselines in git, pinned Docker) |
-| `/review chaos` | Chaos engineering review (steady state, HLD failure modes, degradation thresholds, abort criteria) |
-| `/review incident` | Incident response docs review (severity matrix, IC role, postmortem 7 sections, MTTD/MTTR) |
-| `/review onboarding` | Onboarding guide review (8 sections, dev setup commands, C4 diagram, ADRs, first contribution) |
-| `/review dast` | DAST configuration review (ZAP baseline on PRs, API scan on staging, HIGH fails CI, SARIF) |
-| `/review accessibility` | Accessibility test review (axe-playwright, WCAG 2.1/2.2 AA tags, violations fail CI) |
-| `/review versioning` | API versioning strategy review (ADR, breaking change policy, Sunset headers, migration guides) |
-| `/review sequence` | Sequence diagram review (flow coverage, error paths, auth boundary, arrow types, HLD alignment) |
-| `/review performance` | Load test review (NFR-aligned thresholds, smoke test, realistic traffic, CI on staging) |
 
-Also triggers on direct chat: "review my PR", "check my tests", "security review", "does this satisfy the spec", "review this codebase and choose reviewers".
+Also triggers on direct chat: "review my PR", "check my tests", "review these scenarios", "security review", "review this codebase and choose reviewers".
 
 ---
 
 ## Agent Roster
 
-**`/review all` scope:** runs only pr-reviewer + spec-impl-reviewer + test-quality-reviewer + security-reviewer in parallel. All other agents run independently via their specific subcommand.
-**`/review auto` scope:** the entire reviewer inventory below, including artifact gates not exposed as individual `/review` subcommands. Reconcile it with the harness's `agents/*-reviewer.md` at invocation time; the agent definitions are authoritative when a reviewer is added or its inputs change.
+**`/review all` scope:** runs `pr-reviewer` + applicable `test-quality-reviewer` + `security-reviewer` in parallel. All other agents run independently via their specific subcommand.
+**`/review auto` scope:** the entire reviewer inventory below. Reconcile it with the harness's `agents/*-reviewer.md` at invocation time; the agent definitions are authoritative when a reviewer is added or its inputs change.
 
 **Platform dispatch:** Claude Code uses `private-ai-harness:<agent>` through
-the `Agent` tool. Codex uses the installed custom agent
-`private-ai-harness-<agent>` through its native subagent tools. If a Codex
-custom agent is unavailable, follow the fallback in
-`using-superpowers/references/codex-tools.md` and load `agents/<agent>.md` as
-the spawned agent's instructions.
+the `Agent` tool. Codex, opencode, and Copilot use the installed custom agent
+`private-ai-harness-<agent>`.
 
 | Agent | Scope | When to use |
 |-------|-------|-------------|
-| `pr-reviewer` | PR diff | Every PR before merge. 5 dimensions + traceability. Blocks on missing spec. |
-| `spec-impl-reviewer` | PR diff vs spec | Verify implementation satisfies acceptance criteria — not just annotated |
+| `pr-reviewer` | PR diff | Every PR before merge — code quality, docs, security, reliability, performance, AI-authored-code risk, and regression-test presence |
 | `test-quality-reviewer` | PR diff & tests in scope | Any tests added/modified (unit, regression, pinning/snapshot, property/metamorphic, integration/contract, simulation/chaos, E2E/visual/a11y, perf) — RIPR bug falsification + CI cost cuts |
-| `security-reviewer` | PR diff | Any PR touching auth, input, data access, external comms, config |
-| `full-project-reviewer` | Entire codebase | Before releases, after major milestones, holistic audit |
-| `language-expert-reviewer` | PR diff or full | Type system, UB, ownership, idioms, concurrency, error handling — 10 dimensions |
-| `business-context-reviewer` | Business context document | User-focused problem, JTBD, measurable outcomes, compliance, non-goals, stakeholders |
-| `spec-quality-reviewer` | Requirements spec | Falsifiability, test-case coverage, consistency, requirements smells |
-| `plan-reviewer` | Implementation plan and spec | Spec coverage, task granularity, interfaces, placeholders, design principles |
-| `portfolio-reviewer` | Portfolio manifest | WSJF, WIP limits, dependencies, OKR links |
-| `ci-reviewer` | CI/CD config | When CI config is created or modified |
-| `hld-reviewer` | HLD document | When HLD is written or updated |
-| `observability-reviewer` | Observability artifacts | When observability is set up or updated |
-| `deployment-reviewer` | Deployment artifacts | When deployment artifacts are created |
-| `api-contract-reviewer` | API spec | When API spec is written or updated |
-| `feature-flag-reviewer` | Flag registry | When feature flags are added or changed |
-| `iac-reviewer` | `infra/` | When IaC is added or changed |
-| `database-erd-reviewer` | ERD files | When ERD is written or updated |
-| `incident-response-reviewer` | IR docs | When IR docs are created/updated |
-| `production-readiness-reviewer` | Production readiness report | Evidence for service levels, capacity, rollback, operations, testing and security |
-| `onboarding-reviewer` | `wiki/ONBOARDING.md` | When onboarding guide is written or updated |
-| `outcome-review-reviewer` | Outcome report and business context | Measured business outcomes, timing, evidence, launch decision |
-| `linter-reviewer` | Changed files and lint output | Language-specific lint/type-check gate, suppressions |
-| `delivery-metrics-reviewer` | Delivery report and ledger | DORA/Flow calculations, source evidence, metric honesty |
-| `service-scaffolding-reviewer` | New service scaffold | CI, observability, contract, limits, catalog, scorecard completeness |
-| `api-versioning-reviewer` | Versioning artifacts | When versioning strategy is defined |
-| `sequence-diagram-reviewer` | Sequence diagrams | When sequence diagrams are written |
 | `test-scenario-reviewer` | Planned scenarios + intent (inline or file) | Before any test code — rule/transition coverage, realistic mistakes caught, cheapest hermetic boundary, MC/DC, determinism, CI bloat cuts |
+| `security-reviewer` | PR diff | Any PR touching auth, input, data access, external comms, config |
+| `language-expert-reviewer` | PR diff or full | Type system, UB, ownership, idioms, concurrency, error handling |
+| `full-project-reviewer` | Entire codebase | Before releases, after major milestones, holistic audit |
+| `hld-reviewer` | HLD document | When an HLD is written or updated |
+| `linter-reviewer` | Changed files and lint output | Language-specific lint/type-check gate, suppressions |
 
 ---
 
 ## Pre-Dispatch Self-Check
 
-Before dispatching any review agent, run the `design-principles` **Review Checklist** yourself. Fix violations now — reviewers catch bugs and spec gaps, not design debt.
+Before dispatching any review agent, run the `design-principles` **Review Checklist** yourself. Fix structural violations first.
 
-- [ ] No phantom abstractions (interface with one implementor, no spec REQ for extensibility)
+- [ ] No phantom abstractions (interface with one implementor, no concrete need for extensibility)
 - [ ] No leaking concerns (business logic in transport layer, UI logic in domain model)
-- [ ] No mid-function `new` (dependencies injected or accessed through interfaces)
+- [ ] No mid-function `new` where an explicit seam is needed
 - [ ] No Liskov violations (every subtype satisfies base contract completely)
 - [ ] No fat interfaces (client depends only on methods it uses)
-- [ ] GoF patterns present are justified by a concrete need in the spec
 
-If any item fails → fix, re-verify, then dispatch.
+If any item fails -> fix, re-verify, then dispatch.
 
 ---
 
@@ -110,64 +69,27 @@ If any item fails → fix, re-verify, then dispatch.
 
 ### Step 1 — Collect Shared Inputs
 
-For `/review auto`, inspect the requested scope first; collect BASE/HEAD only
-if a selected reviewer needs a real diff. Do not make a whole-codebase review
-depend on `origin/main` existing.
+For `/review auto` or `/review full`, inspect the requested scope first; collect `BASE`/`HEAD` only if a selected reviewer needs a real diff. Do not make a whole-codebase review depend on `origin/main` existing.
 
 ```bash
 BASE=$(git merge-base origin/main HEAD)
 HEAD=$(git rev-parse HEAD)
 ```
 
-Spec required for: pr, spec, tests, security, all. If not provided:
-```
-Spec is required for this review type.
-Provide: .ai/YYYY-MM-DD-<feature-slug>/specs/specs-<feature-slug>.md or SPEC-N
-```
-
 ### Step 2 — Route and Dispatch
-
-For code-diff reviews (pr, spec, tests, security, lang), use BASE/HEAD from Step 1.
-For artifact reviews, auto-detect paths per footnotes below.
 
 | Command | Agent | Dispatch inputs |
 |---------|-------|----------------|
-| `/review pr` | pr-reviewer | DESCRIPTION, BASE_SHA, HEAD_SHA, REQUIREMENTS |
-| `/review spec` | spec-impl-reviewer | SPEC_PATH, BASE_SHA, HEAD_SHA |
-| `/review tests` | test-quality-reviewer | BASE_SHA, HEAD_SHA (+ optional CONTEXT, AFFECTED_TESTS) |
-| `/review security`¹ | security-reviewer | DESCRIPTION, BASE_SHA, HEAD_SHA, SPEC_PATH |
-| `/review full` | full-project-reviewer | (no SHA inputs — whole codebase) |
-| `/review lang`² | language-expert-reviewer | LANGUAGE, STANDARD, SCOPE, BASE_SHA, HEAD_SHA |
-| `/review ci` | ci-reviewer | CI_CONFIG_PATH³, PIPELINE_SPEC_PATH⁴, PROJECT_ROOT=. |
-| `/review hld` | hld-reviewer | HLD_PATH⁵, SPEC_PATH |
-| `/review observability` | observability-reviewer | SLO_PATH⁶, ALERTS_PATH⁷, RUNBOOK_DIR⁸, SPEC_PATH |
-| `/review deployment` | deployment-reviewer | ROLLBACK_PATH⁹, SMOKE_TEST_PATH⁹, RUNBOOK_PATH⁹, MIGRATION_CHECKLIST_PATH⁹, SPEC_PATH |
-| `/review api` | api-contract-reviewer | SPEC_PATH¹¹, PROTOCOL¹², SPEC_SOURCE_PATH, HLD_PATH |
-| `/review flags` | feature-flag-reviewer | REGISTRY_PATH¹⁴ |
-| `/review iac` | iac-reviewer | IAC_DIR=infra/, TOOL |
-| `/review schema` | database-erd-reviewer | ERD_PATH¹⁵, SPEC_PATH |
-| `/review incident` | incident-response-reviewer | PROCESS_PATH¹⁸, POSTMORTEM_PATH |
-| `/review onboarding` | onboarding-reviewer | ONBOARDING_PATH=wiki/ONBOARDING.md |
-| `/review versioning` | api-versioning-reviewer | ADR_PATH, POLICY_PATH |
-| `/review sequence` | sequence-diagram-reviewer | DIAGRAM_PATH¹⁹, HLD_PATH, SPEC_PATH |
+| `/review pr` | `pr-reviewer` | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA` (+ optional `REQUIREMENTS`, `PR_NUMBER`, `REVIEW_POLICY`) |
+| `/review tests` | `test-quality-reviewer` | `BASE_SHA`, `HEAD_SHA` (+ optional `CONTEXT`, `AFFECTED_TESTS`) |
+| `/review scenarios` | `test-scenario-reviewer` | `SCENARIOS`, `INTENT` (+ optional `DESIGN_CONTEXT`, `ITERATION`) |
+| `/review security` | `security-reviewer` | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA` |
+| `/review lang`¹ | `language-expert-reviewer` | `LANGUAGE`, `STANDARD`, `SCOPE`, `BASE_SHA`, `HEAD_SHA` |
+| `/review hld` | `hld-reviewer` | `HLD_PATH` (+ optional `SPEC_PATH`) |
+| `/review lint` | `linter-reviewer` | `PROJECT_ROOT`, `CHANGED_FILES` |
+| `/review full` | `full-project-reviewer` | (no SHA inputs — whole codebase) |
 
-**Auto-detect footnotes:**
-
-¹ Before dispatching, check for matching `Anthropic-Cybersecurity-Skills` (e.g. `testing-idor-*`, `analyzing-jwt-*`); invoke first.
-² Ask: LANGUAGE (required), STANDARD (optional, default latest stable), SCOPE (`diff` default or `full`).
-³ Auto-detect: `.github/workflows/ci.yml`, `.gitlab-ci.yml`, `Jenkinsfile`, `.circleci/config.yml`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`. Ask if ambiguous.
-⁴ Check `.ai/*/ci/` for `*pipeline-spec*.md`; omit if absent.
-⁵ Check `.ai/*/hld/` for most recent `*hld*.md`. Ask if ambiguous.
-⁶ Check `.ai/*/observability/` for most recent `*slos*.md`.
-⁷ `wiki/guides/alerts.md`
-⁸ `wiki/guides/runbooks/`
-⁹ Check `.ai/*/deployment/` for `*rollback*.md`, `*smoke*.md`, `*runbook*.md`, `*migration*.md`. Omit MIGRATION_CHECKLIST_PATH if no DB changes.
-¹¹ Check `api/openapi.yaml`, `api/*.yaml`, `proto/**/*.proto`.
-¹² Auto-detect: `.yaml`/`.json` → `rest`, `.proto` → `grpc`.
-¹⁴ `wiki/guides/feature-flag-registry.md`
-¹⁵ Check `.ai/*/lld/` for `*schema*.md`.
-¹⁸ `wiki/guides/incident-response.md`
-¹⁹ Check `.ai/*/lld/` for `*sequences*.md`.
+¹ Ask: `LANGUAGE` (required), `STANDARD` (optional, default latest stable), `SCOPE` (`diff` default or `full`).
 
 ### Step 2.5 — `/review auto` (inventory, select, dispatch)
 
@@ -194,8 +116,7 @@ specified. It does not change `/review all` or the individual commands.
    for an unanchored second opinion) rather than every technically eligible
    agent. The user's explicit scope overrides inferred scope. A whole-codebase
    request does not turn a diff-only agent into a whole-project reviewer; if no
-   valid diff exists, skip it with a reason. A missing spec, staging scan
-   configuration, proof verdict, or report is not an invitation to invent one.
+   valid diff exists, skip it with a reason.
 3. Show the selection plan (`agent -> exact scope -> why -> inputs`) alongside
    the full inventory **before** dispatch. Dispatch the selected agents with
    their original instructions and required inputs; pass `REPORT_FILE` where
@@ -208,32 +129,28 @@ specified. It does not change `/review all` or the individual commands.
 
 ### Step 3 — `/review all` (conditional parallel dispatch)
 
-Use `/review all` when a PR genuinely spans multiple dimensions (code + spec +
-tests + security) or when the user explicitly requests the full PR suite. For a
-small, localized PR whose full diff the main agent has already read
-line-by-line, prefer a targeted `/review <type>` (e.g. `/review pr` alone or
-paired with one specific specialist for clean, independent verification) rather
-than fanning out all four agents.
+Use `/review all` when a PR genuinely spans multiple dimensions (code + tests +
+security) or when the user explicitly requests the full PR suite. For a small,
+localized PR whose full diff the main agent has already read line-by-line,
+prefer a targeted `/review <type>` rather than fanning out every agent.
 
-When running `/review all`, scan the diff first to decide which of the four
-agents actually have live scope to review — never dispatch an agent whose
-dimension isn't active:
+When running `/review all`, scan the diff first to decide which agents actually
+have live scope to review — never dispatch an agent whose dimension isn't active:
 
 ```bash
 CHANGED=$(git diff $BASE..$HEAD --name-only)
 echo "$CHANGED" | grep -qE '(test|spec)' && TESTS=1 || TESTS=0
 ```
 
-Dispatch in parallel by rule. Always pass REPORT_FILE so findings go to a file,
-not into the caller's context, and record a one-line skip reason for any
-omitted agent:
+Dispatch in parallel by rule. Always pass `REPORT_FILE` so findings go to a temp
+or session file rather than bloating the caller's context, and record a one-line
+skip reason for any omitted agent:
 
 | Agent | Dispatch when | Inputs |
 |-------|---------------|--------|
-| pr-reviewer | always | DESCRIPTION, BASE_SHA, HEAD_SHA, REQUIREMENTS, REPORT_FILE |
-| spec-impl-reviewer | a spec or ticket with acceptance criteria exists | SPEC_PATH, BASE_SHA, HEAD_SHA, REPORT_FILE |
-| test-quality-reviewer | TESTS=1 (or behavior changed that requires tests) | SPEC_PATH, BASE_SHA, HEAD_SHA, REPORT_FILE |
-| security-reviewer | diff touches auth/authz, untrusted input handling, data access, external comms, secrets, crypto, permissions, or security-sensitive config (never skip on auth/payments/PII/security boundaries regardless of size) | DESCRIPTION, BASE_SHA, HEAD_SHA, SPEC_PATH, REPORT_FILE |
+| `pr-reviewer` | always | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA`, `REPORT_FILE` |
+| `test-quality-reviewer` | `TESTS=1` (or behavior changed that requires tests) | `BASE_SHA`, `HEAD_SHA`, `REPORT_FILE` |
+| `security-reviewer` | diff touches auth/authz, untrusted input handling, data access, external comms, secrets, crypto, permissions, or security-sensitive config (never skip on auth/payments/PII/security boundaries regardless of size) | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA`, `REPORT_FILE` |
 
 Wait for all dispatched agents, then produce the aggregated report (Step 4).
 
@@ -242,16 +159,14 @@ Wait for all dispatched agents, then produce the aggregated report (Step 4).
 ```markdown
 # Review Summary
 **Branch:** <branch name>
-**Spec:** <spec path>
 **Date:** YYYY-MM-DD
 
 ## Gate Status
 
 | Review | Verdict | Blocking Issues |
 |--------|---------|----------------|
-| PR Review (5 dimensions) | PASS / NEEDS WORK / BLOCK | N |
-| Spec Correctness | SATISFIES / PARTIAL / FAILS | N |
-| Test Quality | PASS / NEEDS WORK / FAILING | N |
+| PR Review | PASS / NEEDS WORK / BLOCK | N |
+| Test Quality | PASS / NEEDS WORK / BLOCKED | N |
 | Security | MERGE / WITH FIXES / BLOCK | N |
 
 ## Overall: MERGE READY | NEEDS WORK | BLOCKED
@@ -265,8 +180,6 @@ Wait for all dispatched agents, then produce the aggregated report (Step 4).
 ## Future Impact (track or backlog)
 1. [SOURCE] <item>
 ```
-
-Save to `.ai/YYYY-MM-DD-<feature-slug>/reports/reports-<branch>-review-summary.md`.
 
 ---
 
@@ -294,7 +207,6 @@ without a subcommand.
 
 ## Integration Points
 
-- `pr-creator` — Step 5: `/review all` before PR is created
-- `finishing-a-development-branch` — Step 1.5: before merge or PR option
+- `pr-creator` — run `/review pr` or `/review all` before opening a PR when requested
 - `requesting-code-review` — routes here for all agent-backed reviews
 - Direct chat / slash command at any point during development

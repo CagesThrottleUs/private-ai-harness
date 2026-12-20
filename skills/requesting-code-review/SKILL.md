@@ -7,9 +7,7 @@ description: Use when completing tasks, implementing major features, or before m
 
 Route to the right review agent(s) for what you've built. Reviews are mandatory before merge — the type and depth depend on what changed.
 
-**Core principle:** Review early, review often — at milestones, across completed branches, and before merge.
-
-**Executing a plan?** `subagent-driven-development` and `executing-plans` end with a whole-branch review using [code-reviewer.md](code-reviewer.md) (and `finishing-a-development-branch` runs a right-sized branch review). Follow their review steps rather than adding a separate review after each task.
+**Core principle:** Review early, review often — across completed changes and before merge.
 
 `pr-reviewer` walks every commit in the range, not just the aggregate diff — if it flags the range as too large to review thoroughly, split the PR before re-requesting review rather than pushing for a faster pass.
 
@@ -57,25 +55,15 @@ static analysis) but do not replace the human gate on high-blast-radius code.
 
 | Agent | Invocation | Use when |
 |-------|-----------|----------|
-| `pr-reviewer` | `/review pr` | Independent diff review across 6 dimensions (code quality, docs, security, reliability, performance, AI-authored-code risk) + traceability. Use for a clean second-pair-of-eyes pass on small/medium PRs or as part of a wider suite. |
-| `spec-impl-reviewer` | `/review spec` | You have a spec and want to verify the implementation actually satisfies acceptance criteria — not just that annotations exist. |
+| `pr-reviewer` | `/review pr` | Independent diff review across 6 dimensions (code quality, docs, security, reliability, performance, AI-authored-code risk) + regression-test check. Use for a clean second-pair-of-eyes pass on small/medium PRs or as part of a wider suite. |
 | `test-quality-reviewer` | `/review tests` | Any tests added or modified (unit, regression, pinning/snapshot, property/metamorphic, integration/contract, simulation/chaos, E2E/visual/a11y, perf). Two-sided RIPR bug falsification + CI/maintenance cost cuts. |
+| `test-scenario-reviewer` | `/review scenarios` | Before tests or production code — checks every rule/transition has a scenario catching realistic coding mistakes at the cheapest hermetic boundary. |
 | `security-reviewer` | `/review security` | PR touches auth, input handling, data access, external communication, config, or adds new endpoints/handlers. |
+| `language-expert-reviewer` | `/review lang` | When language depth matters: C++/Rust/Go/Python/TS/Java/Kotlin. Checks type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety. |
+| `hld-reviewer` | `/review hld` | When an HLD is written or updated. Validates C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs. |
+| `linter-reviewer` | `/review lint` | Linter and type-checker zero-output gate with no new suppressions. |
 | `full-project-reviewer` | `/review full` | Before releases, after major milestones, full codebase audit. Not per-PR. |
-| `language-expert-reviewer` | `/review lang` | When language depth matters: C++/Rust/Go/Python/TS/Java. Checks type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety — 10 dimensions. |
-| `ci-reviewer` | `/review ci` | When CI config is created or modified. Validates stage completeness, fail-fast ordering, security hygiene, coverage gate, artifact immutability, DORA readiness. Not in `/review all`. |
-| `hld-reviewer` | `/review hld` | When HLD is written or updated. Validates C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs — 10 dimensions. Not in `/review all`. |
-| `observability-reviewer` | `/review observability` | When observability is set up or updated. Validates OTel logging, golden signals, SLO quality, alert design (symptom-based, burn rate), runbook completeness — 7 dimensions. Not in `/review all`. |
-| `deployment-reviewer` | `/review deployment` | When deployment artifacts are created. Validates rollback procedure, DB migration safety (expand-contract), smoke test coverage, deployment runbook, release notes — 6 dimensions. Not in `/review all`. |
-| `api-contract-reviewer` | `/review api` | When API spec is written or updated. Validates completeness, error taxonomy, security, breaking changes, schema quality, REQ coverage, naming consistency — 7 dimensions. Not in `/review all`. Run before any handler implementation. |
-| `feature-flag-reviewer` | `/review flags` | When feature flags are added. Naming conventions, registry completeness, CI hygiene, safe defaults, cleanup queue — 5 dims. Not in `/review all`. |
-| `iac-reviewer` | `/review iac` | When IaC is added or changed. Pinned versions, remote state+locking, sensitive vars, env separation, tfsec scan, no secrets — 6 dims. Not in `/review all`. |
-| `database-erd-reviewer` | `/review schema` | When ERD is written or updated. PKs, FK validity, crow's foot cardinality, no float money, index strategy, design decisions — 6 dims. Not in `/review all`. |
-| `incident-response-reviewer` | `/review incident` | When IR docs are created. Severity matrix, IC role, 7-section postmortem, MTTD/MTTR targets — 5 dims. Not in `/review all`. |
-| `onboarding-reviewer` | `/review onboarding` | When onboarding guide is created or updated. Validates 8 sections, dev setup, C4 diagram, ADRs, harness tools, actionable ops. Not in `/review all`. |
-| `api-versioning-reviewer` | `/review versioning` | When versioning strategy is defined or updated. Validates ADR, breaking change policy, Sunset headers, migration guides, CI detection — 5 dimensions. Not in `/review all`. |
-| `sequence-diagram-reviewer` | `/review sequence` | When sequence diagrams are written. Validates flow coverage, error paths, arrow types (sync/async), auth boundary, HLD participant alignment — 5 dimensions. Not in `/review all`. |
-| **Full PR suite** | `/review all` | Multi-dimension feature PRs where code, spec, tests, and security all warrant parallel independent subagents. Not required as a flat 4-agent tax on small, single-concern PRs. |
+| **Full PR suite** | `/review all` | Multi-dimension PRs where code, tests, and security all warrant parallel independent subagents. Not required as a flat multi-agent tax on small, single-concern PRs. |
 
 Every row above also carries `pr-review-non-negotiables` — a global,
 tool-agnostic gate (backward compat, migration, performance, reuse, testing,
@@ -100,11 +88,11 @@ inherit it as a standing check even where it isn't spelled out per-agent.
 ```
 Or pair with one specific specialist whose risk is live (e.g. `/review security`, `/review tests`, `/review lang`).
 
-### Multi-dimension feature PR (spec + tests + code/security surfaces)
+### Multi-dimension feature PR (tests + code/security surfaces)
 ```
 /review all
 ```
-Runs the applicable subset of `pr-reviewer`, `spec-impl-reviewer`, `test-quality-reviewer`, and `security-reviewer` in parallel, skipping any agent whose dimension isn't active in the diff (with a one-line reason). No merge if any Critical finding.
+Runs the applicable subset of `pr-reviewer`, `test-quality-reviewer`, and `security-reviewer` in parallel, skipping any agent whose dimension isn't active in the diff (with a one-line reason). No merge if any `blocker` or `critical` finding.
 
 ### Full codebase audit (periodic)
 ```
@@ -137,15 +125,14 @@ When dispatching any reviewer agent:
 ```
 /review pr            ← clean independent pass on a small/focused PR
 /review security      ← targeted security check on a trust boundary
-/review spec          ← targeted spec-vs-implementation check
 /review tests         ← targeted test quality / mutation honesty check
-/review all           ← full PR-scoped suite for multi-dimension feature PRs
+/review scenarios     ← pre-code test scenario check
+/review all           ← full PR-scoped suite for multi-dimension PRs
 ```
 The `review` skill collects inputs, dispatches only the selected agent(s) in parallel, and aggregates results.
 
 **Direct from chat:**
 - "review my PR" → routes to `/review pr`
-- "does this satisfy the spec" → routes to `/review spec`
 - "check my tests" → routes to `/review tests`
 - "security review" → routes to `/review security`
 
@@ -173,9 +160,7 @@ See `design-principles/SKILL.md` → Review Checklist.
 
 ## Integration
 
-- **Subagent-driven development / executing-plans:** uses [code-reviewer.md](code-reviewer.md) for the final whole-branch review — don't add a separate per-task `/review pr`
-- **pr-creator:** runs `/review all` automatically before creating PR (Step 5)
-- **finishing-a-development-branch:** runs `/review all` before merge/PR options
+- **pr-creator:** runs `/review pr` or `/review all` before creating a PR when requested
 - **Ad-hoc:** `/review <type>` any time during development
 
 See `review/SKILL.md` for the full orchestration logic.

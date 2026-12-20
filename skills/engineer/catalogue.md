@@ -13,9 +13,8 @@ would catch and asks whether to run it first.
 
 Jobs: [Understand](#understand) · [Learn](#learn) · [Define](#define) ·
 [Design](#design) · [Build](#build) · [Test](#test) · [Review](#review) ·
-[Ship and operate](#ship-and-operate) · [Measure](#measure) · [Meta](#meta) ·
-[Subagents](#subagents) · [Scripts and references](#scripts-and-references) ·
-[Where tools write](#where-tools-write)
+[Ship](#ship) · [Meta](#meta) · [Subagents](#subagents) ·
+[Scripts and references](#scripts-and-references)
 
 ## Skills
 
@@ -41,28 +40,17 @@ What to build and why.
 
 | Tool | Use when | You get |
 |---|---|---|
-| `business-context-intake` | The user problem, success metric, compliance, and non-goals aren't written down | A business-context doc: JTBD, measurable metrics, non-goals, stakeholders |
-| `brainstorming` | An idea is still fuzzy | Intent played back, approaches compared, then a design doc or REQ-format spec |
-| `spec-quality-gate` | A spec exists and should be checked before design or code | A free mechanical pre-lint, then a `spec-quality-reviewer` verdict |
-| `epic-decomposition` | A large, designed initiative needs splitting into stories | Child work items in dependency waves (parallel vs sequential) |
-| `portfolio-management` | Several initiatives compete for limited capacity | A WSJF-ranked Kanban with WIP limits, a dependency DAG, OKR links |
+| `brainstorming` | An idea is still fuzzy | Intent played back, approaches compared, then a lightweight design before coding |
 
 ### Design
 
 | Tool | Use when | You get |
 |---|---|---|
 | `high-level-design` | A new service, data model, external integration, or security boundary | An HLD: C4 diagrams, STRIDE threat model, failure modes, capacity, ADRs |
-| `database-erd` | The schema changes | A Mermaid ERD with keys, cardinality, and an index strategy |
-| `sequence-diagram` | A flow crosses three or more components | A Mermaid sequence diagram with the auth boundary, error paths, sync vs async |
-| `api-contract-first` | A new HTTP or gRPC surface, before handler code | OpenAPI 3.1 or `.proto`, Spectral lint, a Prism mock |
-| `api-versioning` | An API with external consumers | A versioning ADR, breaking-change policy, Sunset-header deprecation, `oasdiff` in CI |
-| `service-scaffolding` | Starting a brand-new service | A paved-road scaffold: CI, observability, contract stub, tests, runbook, catalog entry |
-| `infrastructure-as-code` | The change needs new infrastructure | Terraform or Pulumi with pinned versions, locked remote state, environment split, tfsec |
-| `feature-flags` | A gradual rollout, A/B test, kill switch, or permission gate | OpenFeature setup, a flag registry, CI flag hygiene |
 | `design-principles` | Decomposing, planning, or reviewing structure | DRY, KISS, YAGNI, SOLID, and GoF applied as a lens |
 | `partner-stance` | Every conversation: acting as a candid, warm co-builder rather than a yes-man or cold machine; always on in every host | Stress-tests claims without praise openers, holds ground under pushback unless facts change, isolates long-thread drift via blind subagent, and meets human moments in natural sentences without softening the bar |
 | `first-principles` | Understanding a problem, explaining how something works, debating trade-offs, or checking notes and assumptions; always on in every host | Basic facts + three-part debate check before agreeing, verified-vs-guessed honesty (`research-hygiene`), and Feynman's 1-2 line core model + concrete toy example + break-it boundary test |
-| `divide-and-conquer` | Solving, designing, or changing anything (code, specs, skills, fixes, refactors); always on in every host | Builds on `first-principles`: `0. Learn First -> 1. Core Idea -> 2. Smallest Parts -> 3. Edge Cases -> 4. Full Draft`, waiting for user `"apply"` before executing (`ponytail` for code) |
+| `divide-and-conquer` | Solving, designing, or changing anything (code, specs, skills, fixes, refactors); always on in every host | Builds on `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea -> 2. Smallest Parts -> 3. Edge Cases -> 4. Full Draft`, waiting for user `"apply"` before executing (`ponytail` for code) |
 | `research-hygiene` | Searching to estimate a value (rates, prices, percentiles) or settle a factual question; always on in every host | Neutral queries with no smuggled guess, a distribution-first sample, and a verbatim search log |
 | `emil-design-eng` | UI polish, component, and animation decisions | Design-engineering judgment on the details that make a UI feel right |
 | `visual-pdf-artifacts` | Producing human-facing specs, architecture reviews, plans, work summaries, comprehension maps, or Feynman/teacher explanations — or iterating on Acrobat PDF comments | Self-contained, closed-loop 16:9 presentation PDF paired with editable HTML + inline vector SVG — dynamic per-deck art direction (`impeccable`, `taste-skill`, `emil-design-eng`), intentional 2D canvas density, explicit rationale/assumptions/open decisions, verified by headless Chrome DOM/SVG/geometry/density/closure gates and Ghostscript PNG inspection, plus a CTM-aware Acrobat comment-reading loop |
@@ -98,13 +86,10 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 
 | Tool | Use when | You get |
 |---|---|---|
-| `writing-plans` | You have a spec and the work has several steps | An executable plan: exact files, signatures, verification per task |
-| `executing-plans` | Running a plan in this session with checkpoints | Tasks done in order, verified as you go |
-| `subagent-driven-development` | Running a plan with a fresh subagent per task | Implemented, reviewed tasks with a progress ledger |
 | `dispatching-parallel-agents` | Two or more independent tasks | Concurrent subagents with clean hand-offs |
 | `git-worktrees` | Creating a sibling worktree, delta-seeding its env via CoW/shared caches, syncing `main` or a branch, or cleaning up by PR status | A sibling `../<repo>-<slug>` workspace, synced components/builds, or donor-safe PR cleanup |
 | `refactoring` | Code works but has the wrong shape | Behavior-preserving moves, one per micro-commit, tests green after each |
-| `code-documentation` | Writing or changing a public construct | Full docs with requirement traceability |
+| `code-documentation` | Writing or changing a public construct | Full docs on public contracts and non-obvious invariants |
 
 ### Test
 
@@ -125,26 +110,13 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | `review-severity` | Grading findings across code, tests, scenarios, designs, or proofs | Shared 5-level scale (`blocker -> critical -> high -> med -> low`), gate consequences, and subagent-proposal vs. main-skill re-grading authority |
 | `verification-before-completion` | Before saying done, committing, or opening a PR | Evidence: tests run, linter clean |
 
-### Ship and operate
+### Ship
 
 | Tool | Use when | You get |
 |---|---|---|
 | `commit-discipline` | Writing a commit message | A Conventional Commit with a WHY body |
 | `pr-creator` | Opening a pull request | A drafted and opened PR |
 | `github-workflows` | GitHub Actions or PR automation | Workflow patterns |
-| `ci-pipeline-setup` | A project or branch has no CI | A pipeline spec and config for the detected platform |
-| `deployment-workflow` | Preparing a change for production | Strategy, migration checklist, rollback, smoke tests, runbook, release notes |
-| `observability-standards` | A new endpoint or service | OTel logging, golden-signal metrics, SLOs, alerts, runbooks |
-| `incident-response` | A production service needs an incident process | A severity matrix, incident commander role, postmortem template |
-| `production-readiness-review` | Before first production traffic | An evidence-checked go/no-go across seven SRE dimensions |
-| `onboarding-guide` | After a first release or a major design change | `wiki/ONBOARDING.md`, built from the HLD, ADRs, API, and SLOs |
-
-### Measure
-
-| Tool | Use when | You get |
-|---|---|---|
-| `delivery-metrics` | How fast and how reliably we ship | DORA keys and flow efficiency, withheld when the data is missing |
-| `outcome-review` | After a feature ships | The business north-star measured against target: persevere, iterate, or kill |
 
 ### Meta
 
@@ -162,105 +134,28 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 Every subagent also accepts `REPORT_FILE`, which writes the full findings to a
 file and returns only the verdict.
 
-### Define and plan
+### Design and Scenarios
 
 | Subagent | Checks | Needs | Model |
 |---|---|---|---|
-| `business-context-reviewer` | The problem is user-framed, JTBD complete, metrics measurable, non-goals and stakeholders present | `CONTEXT_PATH` | opus |
-| `spec-quality-reviewer` | Requirements are falsifiable, each maps to an honest test, no requirement smells | `SPEC_PATH` | opus |
 | `test-scenario-reviewer` | Before tests or code (plain 1-line bullets, notes, or spec): every rule/transition covered, each scenario catches a realistic coding mistake at the cheapest hermetic boundary, open behavior questions surfaced, CI/E2E bloat cut | `SCENARIOS`, `INTENT` (paths or inline; optional `DESIGN_CONTEXT`, `ITERATION`, `REPORT_FILE`) | opus |
-| `plan-reviewer` | The plan covers the spec, tasks are right-sized, no placeholders, interfaces consistent | `PLAN_PATH`, `SPEC_PATH` | opus |
-| `portfolio-reviewer` | WSJF computed rather than guessed, WIP limits respected, dependencies acyclic, OKRs linked | `PORTFOLIO_PATH` | opus |
+| `hld-reviewer` | C4, threat model, failure modes, capacity, ADRs, coverage | `HLD_PATH` (+ optional `SPEC_PATH`) | opus |
 
-### Design
-
-| Subagent | Checks | Needs | Model |
-|---|---|---|---|
-| `hld-reviewer` | C4, threat model, failure modes, capacity, ADRs, spec coverage | `HLD_PATH`, `SPEC_PATH` | opus |
-| `sequence-diagram-reviewer` | Critical flows, an error path per external call, sync vs async, the auth boundary | `DIAGRAM_PATH` | opus |
-| `database-erd-reviewer` | Keys, valid foreign keys, cardinality, no money as float, an index strategy | `ERD_PATH` | sonnet |
-| `api-contract-reviewer` | Contract completeness, error taxonomy, security, breaking changes | `SPEC_PATH`, `PROTOCOL` | opus |
-| `api-versioning-reviewer` | Versioning ADR, breaking-change policy, Sunset headers, migration guide, CI check | `ADR_PATH`, `POLICY_PATH` | opus |
-| `iac-reviewer` | Pinned providers, locked remote state, sensitive variables, environment split, security scan | `IAC_DIR`, `TOOL` | sonnet |
-| `feature-flag-reviewer` | Flag naming, owner and expiry, CI hygiene, no hard-coded `true` | `REGISTRY_PATH` | sonnet |
-| `service-scaffolding-reviewer` | Every paved-road component present, resource limits set | `SCAFFOLD_DIR` | sonnet |
-
-### Code
+### Code and Tests
 
 | Subagent | Checks | Needs | Model |
 |---|---|---|---|
-| `pr-reviewer` | A diff across six dimensions, including AI-authored-code risk, plus spec traceability | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA`, `REQUIREMENTS` | opus |
+| `pr-reviewer` | A diff across six dimensions, including AI-authored-code risk, plus regression-test presence | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA` (+ optional `REQUIREMENTS`) | opus |
 | `security-reviewer` | A threat model of the change, auth chains, crypto, injection, secrets | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA` | opus |
-| `spec-impl-reviewer` | The implementation actually satisfies each acceptance criterion | `SPEC_PATH`, `BASE_SHA`, `HEAD_SHA` | opus |
 | `test-quality-reviewer` | Any test or diff coverage (unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, seeded simulation/chaos, E2E/visual/a11y, tail-perf): RIPR bug falsification + CI/maintenance cost cuts | `BASE_SHA`, `HEAD_SHA` | opus |
 | `language-expert-reviewer` | Behavior, invariants, and language fit, judged by a veteran of that language | `LANGUAGE`, `STANDARD`, `SCOPE` (+ SHAs for a diff) | opus |
 | `full-project-reviewer` | A whole-codebase audit: quality, docs, security, reliability, performance | none (whole repo) | opus |
 | `linter-reviewer` | The right linter and type checker ran, zero output, no new suppressions | `PROJECT_ROOT`, `CHANGED_FILES` | sonnet |
 
-### Ship and operate
-
-| Subagent | Checks | Needs | Model |
-|---|---|---|---|
-| `ci-reviewer` | Stage order, security hygiene, supply chain, coverage and mutation gates | `CI_CONFIG_PATH`, `PROJECT_ROOT` | opus |
-| `deployment-reviewer` | Tested rollback, migration safety, smoke tests, runbook, release notes | `ROLLBACK_PATH`, `SMOKE_TEST_PATH` | opus |
-| `observability-reviewer` | Logging fields, golden signals, SLO quality, burn-rate alerts, runbooks | `SLO_PATH`, `ALERTS_PATH` | opus |
-| `incident-response-reviewer` | Severity matrix with SLAs, incident commander, postmortem sections, action-item closure | `PROCESS_PATH`, `POSTMORTEM_PATH` | sonnet |
-| `production-readiness-reviewer` | Every readiness claim carries real evidence, across seven SRE dimensions | `PRR_PATH` | opus |
-| `onboarding-reviewer` | A new engineer could be productive within a day from the guide | `ONBOARDING_PATH` | opus |
-
-### Measure
-
-| Subagent | Checks | Needs | Model |
-|---|---|---|---|
-| `delivery-metrics-reviewer` | DORA bands correct, no fabricated keys, every key sourced | `REPORT_PATH` | sonnet |
-| `outcome-review-reviewer` | Every promised metric measured from a re-runnable source; the decision follows the evidence | `OUTCOME_PATH`, `CONTEXT_PATH` | opus |
-
 ## Scripts and references
 
 - `engineer/scripts/catalogue-check`: fails when this catalogue and the skills
   or agents on disk disagree.
-- `engineer/scripts/cost-checkpoint` with `engineer/references/cost-ledger.md`:
-  an optional per-step token ledger (Claude Code and Codex), read by
-  `delivery-metrics`.
 - `engineer/references/review-discipline.md`: acting on review findings: fix
   the pattern everywhere, batch rounds, keep fixes proportionate.
-- `subagent-driven-development/scripts/`: `task-brief`, `review-package`,
-  `sdd-workspace`, and `sdd-repo` for file-based hand-offs.
-- `spec-quality-gate/scripts/pre-lint.sh`: the free mechanical spec check.
 - `visual-pdf-artifacts/scripts/`: `verify-layout.py` (DOM + SVG bounding-box gate via Chrome `--dump-dom`), `render-pdf.sh` (verified Chrome PDF render + Ghostscript PNG rasterization), and `extract-pdf-comments.py` (`pypdf` CTM `tm × cm` Acrobat comment & highlighted-text extractor).
-
-## Where tools write
-
-`wiki/` holds living product docs, updated in the same commit as the behavior.
-`.ai/` holds working artifacts: an audit trail, not the source of truth.
-
-Each piece of work gets one root, `.ai/YYYY-MM-DD-<feature-slug>/`, with a
-subfolder per artifact type. File names inside drop the date and follow
-`<artifact-type>-<feature-slug>[-suffix].md`. Two exceptions sit outside any
-one work item: `.ai/portfolio/` spans many epics, and `.ai/teacher/` checks
-understanding rather than delivering work.
-
-| Artifact | Location | Notes |
-|---|---|---|
-| Onboarding guide | `wiki/ONBOARDING.md` | Written by `onboarding-guide` |
-| API reference | `wiki/api/` | Must match the code |
-| ADRs | `wiki/architecture/` | Immutable once merged |
-| Guides and runbooks | `wiki/guides/` | How-tos and operational procedures |
-| Changelog and release notes | `wiki/changelog/` | One file per release |
-| Comprehension map | `.ai/<id>/comprehension.md` | One file at the work-item root |
-| Business context | `.ai/<id>/business-context/` | Read by `brainstorming` when present |
-| Specs | `.ai/<id>/specs/` | REQ-format |
-| HLD | `.ai/<id>/hld/` | |
-| ERD and sequence diagrams | `.ai/<id>/lld/` | `-schema.md`, `-sequences.md` |
-| CI pipeline spec | `.ai/<id>/ci/` | Committed alongside the CI config |
-| SLOs | `.ai/<id>/observability/` | Tied to the spec's NFRs |
-| API contract | `api/openapi.yaml`, `proto/<pkg>/v1/<service>.proto` | Written before handler code |
-| Performance baseline | `.ai/<id>/performance/` | k6 results against targets |
-| Deployment artifacts | `.ai/<id>/deployment/` | Rollback, smoke tests, runbook, migration checklist |
-| Plans | `.ai/<id>/plans/` | |
-| Review and gate reports | `.ai/<id>/reports/` | One per run |
-| Requirement traceability | `.ai/<id>/requirements/` | REQ → TC mapping |
-| SDD scratch | `.ai/<id>/sdd/` | Self-ignoring; run state for `subagent-driven-development` |
-| Brainstorm server files | `.ai/brainstorm/` | Self-ignoring; shared server workspace |
-| Portfolio Kanban | `.ai/portfolio/` | Spans many epics |
-| Teacher sessions | `.ai/teacher/<date>-<topic>/` | Dossier, session log, grading |
