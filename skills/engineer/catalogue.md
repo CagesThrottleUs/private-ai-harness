@@ -26,7 +26,7 @@ What is true today, before anything changes.
 | Tool | Use when | You get |
 |---|---|---|
 | `codebase-comprehension` | You are about to change code you don't know well | The relevant symbols, callers, data flow, and dependencies, cited `file:line` |
-| `systematic-debugging` | A bug, failing test, or surprising behavior | A reproduced, evidenced root cause before any fix |
+| `systematic-debugging` | A bug, failing/flaky test, build/runtime failure, or suspected defect | Backward origin trace, upstream reachability check, bounded (`<=3`-try) dynamic cause proof (`UNVERIFIED` when env-blocked), and `A->B->A` causal fix verification |
 | `research-spike` | Feasibility, an A-vs-B comparison, or a POC where the answer is the deliverable | Time-boxed findings or an ADR; spike code is thrown away |
 
 ### Learn
