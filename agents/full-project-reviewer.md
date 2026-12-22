@@ -72,7 +72,7 @@ Check:
 - Mutation of shared state
 - Missing input validation
 
-**Design & maintainability** — apply each as a falsifiable test (see `design-principles` skill for the full catalog):
+**Design & maintainability** — apply each as a falsifiable test:
 - **SRP** — class/module with 2+ unrelated public-method clusters, or >3-4 constructor collaborators? → split.
 - **OCP** — adding a new type/case requires editing the same `switch`/`if-else` chain in ≥2 existing files? → flag; a Strategy/implementor would avoid this.
 - **DRY** — 3+ near-identical blocks sharing the same reason to change? → extract. Similar-looking code with a different reason to change is not a violation — don't force premature abstraction.

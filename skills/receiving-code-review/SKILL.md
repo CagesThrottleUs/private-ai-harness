@@ -90,15 +90,14 @@ IF conflicts with your human partner's prior decisions:
 Before implementing any reviewer suggestion that changes structure, adds abstractions, or refactors:
 
 ```
-Run design-principles Review Checklist against the suggested change:
+Check structural sanity against the suggested change:
 - Does this create an abstraction with one concrete use? (YAGNI / KISS)
 - Does this add an interface without an extensibility REQ? (YAGNI)
 - Does this move logic that belongs where it is? (SoC)
 - Does this introduce a pattern that has no concrete need? (GoF / YAGNI)
 
 IF suggestion fails checklist:
-  Push back with the specific principle it violates
-  Reference design-principles skill if reviewer wants full context
+  Push back with the specific principle and concrete cost it introduces
 
 IF suggestion passes checklist:
   Implement it
@@ -111,7 +110,7 @@ IF reviewer suggests "implementing properly":
   grep codebase for actual usage
 
   IF unused: "This endpoint isn't called. Remove it (YAGNI)?"
-  IF used: Then implement properly — but still verify against design-principles checklist
+  IF used: Then implement properly — keeping boundaries narrow and deep
 ```
 
 **your human partner's rule:** "You and reviewer both report to me. If we don't need this feature, don't add it."
@@ -234,9 +233,9 @@ Picking the wrong fight on style burns credibility for the substance pushback th
 Push back when:
 - Suggestion breaks existing functionality
 - Reviewer lacks full context
-- Violates YAGNI (unused feature) — see design-principles skill
+- Violates YAGNI (unused feature)
 - Violates KISS (adds abstraction with one concrete use)
-- Violates SoC, SRP, or DIP — use design-principles Review Checklist as the argument
+- Violates information hiding or introduces shallow pass-through indirection (`divide-and-conquer`)
 - Technically incorrect for this stack
 - Legacy/compatibility reasons exist
 - Conflicts with your human partner's architectural decisions

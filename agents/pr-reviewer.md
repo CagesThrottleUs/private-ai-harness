@@ -160,7 +160,7 @@ For every new/modified function or class:
 - Missing input validation on new system boundaries?
 - Premature abstraction or over-engineering beyond the stated requirement?
 
-**Design & maintainability pass** — apply each as a falsifiable test, not a vibe check (see `design-principles` skill for the full catalog):
+**Design & maintainability pass** — apply each as a falsifiable test, not a vibe check:
 - **SRP** — does this class/module now have 2+ unrelated public-method clusters, or >3-4 constructor collaborators added? → split.
 - **OCP** — does this diff add a case to an existing `switch`/`if-else` chain on a type discriminant in ≥2 places, where a new Strategy/implementor would avoid touching existing code? → flag.
 - **DRY** — is this the 3rd+ near-identical block sharing the same reason to change (not just similar-looking code with a different reason)? → extract. Don't flag 2nd occurrence or coincidental similarity.

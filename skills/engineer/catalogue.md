@@ -11,7 +11,7 @@ would catch and asks whether to run it first.
   returns a verdict plus findings. Dispatch it as `private-ai-harness:<name>`
   on Claude Code, or `private-ai-harness-<name>` on Codex, opencode, and Copilot.
 
-Jobs: [Understand](#understand) · [Define](#define) ·
+Jobs: [Understand](#understand) ·
 [Design](#design) · [Build](#build) · [Test](#test) · [Review](#review) ·
 [Ship](#ship) · [Meta](#meta) · [Subagents](#subagents) ·
 [Scripts and references](#scripts-and-references)
@@ -27,23 +27,13 @@ What is true today, before anything changes.
 | `systematic-debugging` | A bug, failing/flaky test, build/runtime failure, or suspected defect | Backward origin trace, upstream reachability check, bounded (`<=3`-try) dynamic cause proof (`UNVERIFIED` when env-blocked), and `A->B->A` causal fix verification |
 | `research-spike` | Feasibility, an A-vs-B comparison, or a POC where the answer is the deliverable | Time-boxed findings or an ADR; spike code is thrown away |
 
-### Define
-
-What to build and why.
-
-| Tool | Use when | You get |
-|---|---|---|
-| `brainstorming` | An idea is still fuzzy | Intent played back, approaches compared, then a lightweight design before coding |
-
 ### Design
 
 | Tool | Use when | You get |
 |---|---|---|
-| `high-level-design` | A new service, data model, external integration, or security boundary | An HLD: C4 diagrams, STRIDE threat model, failure modes, capacity, ADRs |
-| `design-principles` | Decomposing, planning, or reviewing structure | DRY, KISS, YAGNI, SOLID, and GoF applied as a lens |
 | `partner-stance` | Every conversation: acting as a candid, warm co-builder rather than a yes-man or cold machine; always on in every host | Stress-tests claims without praise openers, holds ground under pushback unless facts change, isolates long-thread drift via blind subagent, and meets human moments in natural sentences without softening the bar |
 | `first-principles` | Understanding a problem, explaining code or concepts, debating trade-offs, or checking notes and changes; always on in every host | Plain-English + technically precise Feynman trace, tool-agnostic repo/doc inspection, silent-assumption X-ray on changes, and progressive depth |
-| `divide-and-conquer` | Solving, designing, or changing anything (code, specs, skills, fixes, refactors); always on in every host | Builds on `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea -> 2. Smallest Parts -> 3. Edge Cases -> 4. Full Draft`, waiting for user `"apply"` before executing (`ponytail` for code) |
+| `divide-and-conquer` | Solving, designing, or changing anything (code, architecture, skills, fixes, refactors); always on in every host | Builds on `first-principles`: `0. Learn First -> 1. Core Idea` (measurable trade-offs + riskiest assumption) `-> 2. Smallest Parts` (deep information-hiding boundaries + cross-part contracts) `-> 3. Edge Cases` (trust boundaries, failure modes, races) `-> 4. Full Draft` (+ blind builder check when needed), waiting for `"apply"` |
 | `research-hygiene` | Searching to estimate a value (rates, prices, percentiles) or settle a factual question; always on in every host | Neutral queries with no smuggled guess, a distribution-first sample, and a verbatim search log |
 | `emil-design-eng` | UI polish, component, and animation decisions | Design-engineering judgment on the details that make a UI feel right |
 | `visual-pdf-artifacts` | Producing human-facing specs, architecture reviews, plans, work summaries, subsystem maps, or Feynman explanations — or iterating on Acrobat PDF comments | Self-contained, closed-loop 16:9 presentation PDF paired with editable HTML + inline vector SVG — dynamic per-deck art direction (`impeccable`, `taste-skill`, `emil-design-eng`), intentional 2D canvas density, explicit rationale/assumptions/open decisions, verified by headless Chrome DOM/SVG/geometry/density/closure gates and Ghostscript PNG inspection, plus a CTM-aware Acrobat comment-reading loop |
@@ -132,7 +122,6 @@ file and returns only the verdict.
 | Subagent | Checks | Needs | Model |
 |---|---|---|---|
 | `test-scenario-reviewer` | Before tests or code (plain 1-line bullets, notes, or spec): every rule/transition covered, each scenario catches a realistic coding mistake at the cheapest hermetic boundary, open behavior questions surfaced, CI/E2E bloat cut | `SCENARIOS`, `INTENT` (paths or inline; optional `DESIGN_CONTEXT`, `ITERATION`, `REPORT_FILE`) | opus |
-| `hld-reviewer` | C4, threat model, failure modes, capacity, ADRs, coverage | `HLD_PATH` (+ optional `SPEC_PATH`) | opus |
 
 ### Code and Tests
 

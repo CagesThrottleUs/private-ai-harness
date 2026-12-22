@@ -44,7 +44,7 @@ The default is: do not override.
               individually-justified rounds that never re-trigger a
               one-time, first-submission-only gate.
               COHESION — "is this still one describable change?"
-                 (design-principles' Cohesion test, applied to the whole
+                 (applied to the whole
                  branch, not one module). Picked up a second or third
                  concern since the last round? Flag it for a split
                  conversation now — don't wait for merge to notice.

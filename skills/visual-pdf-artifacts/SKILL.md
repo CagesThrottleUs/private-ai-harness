@@ -26,10 +26,9 @@ inspect and challenge.** Every deck must feel intentionally designed for *its*
 topic and day — never stamped from one recurring template — while holding an
 uncompromising bar for analytical completeness, visual clarity, and reviewability.
 
-When another skill also requires a machine-checked Markdown artifact (e.g., a
-REQ spec for `spec-quality-gate`, an HLD for `hld-reviewer`, or a plan for
-`plan-reviewer`), keep that `.md` artifact intact and pair it with `<name>.html`
-+ `<name>.pdf` for human review.
+When another workflow also maintains a Markdown artifact (e.g., an ADR or RFC),
+keep that `.md` file intact and pair it with `<name>.html` + `<name>.pdf` for
+human review.
 
 ---
 
@@ -269,6 +268,5 @@ Acrobat-annotated PDF):
   `colorize`, `harden`), `taste-skill` (`design-taste-frontend`,
   `high-end-visual-design`), and `emil-design-eng` pair directly with this skill
   when selecting a deck's art direction or critiquing rasterized slides.
-- **Engineering skills:** when invoked alongside other skills (e.g.,
-  `high-level-design`), preserve each skill's own invariants alongside the 16:9
-  presentation PDF.
+- **Engineering skills:** when invoked alongside other skills, preserve each
+  skill's own invariants alongside the 16:9 presentation PDF.

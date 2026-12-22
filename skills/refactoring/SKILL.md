@@ -40,7 +40,7 @@ Before touching anything, identify the specific structural problem. One refactor
 
 If you can't name the smell in one phrase, the scope is too large — narrow it.
 
-**Deletion test (for a suspected shallow module):** would deleting it *concentrate* complexity into its caller (it was pass-through indirection — inline it) or merely *move* complexity elsewhere (it was pulling its weight — leave it)? Only "concentrates" is a real deepening opportunity. (see `design-principles`: Prefer Deep Modules to Shallow Ones)
+**Deletion test (for a suspected shallow module):** would deleting it *concentrate* complexity into its caller (it was pass-through indirection — inline it) or merely *move* complexity elsewhere (it was pulling its weight — leave it)? Only "concentrates" is a real deepening opportunity (`divide-and-conquer` §2).
 
 ## Step 2 — Comprehension + blast radius
 
@@ -99,7 +99,7 @@ Before committing each move, apply the lens:
 - Is this the minimum change that removes the smell? (no over-engineering)
 - Did I change any behavior, even accidentally? (run tests, check diff)
 - Is the new name more accurate than the old one? (not just different)
-- Does this move delete complexity — a branch, a layer, a helper — or only relocate it? Prefer the move that removes concepts; a refactor that just shuffles complexity around hasn't earned the commit. (design-principles: Delete, Don't Rearrange)
+- Does this move delete complexity — a branch, a layer, a helper — or only relocate it? Prefer the move that removes concepts; a refactor that just shuffles complexity around hasn't earned the commit.
 - Would a future reader understand why this shape is better?
 
 Stop when the named smell from Step 1 is gone. Do not continue to the next smell in the same session — start a separate refactoring.
