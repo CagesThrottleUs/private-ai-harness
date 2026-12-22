@@ -1,6 +1,6 @@
 ---
 name: research-hygiene
-description: Rules against search smuggling. Use whenever you search the web, docs, or any corpus to estimate, compute, or benchmark a value (rates, prices, salaries, percentiles, adoption, counts) or to settle a factual question, so your expected answer never enters the queries.
+description: Rules for unbiased external research and against search smuggling. Use whenever searching official docs, engineering/tech blogs, postmortems, technical papers, release notes, news, or datasets so expected answers never enter queries and sources are judged by concrete evidence.
 ---
 
 Source: Dan Shapiro, [Search Smuggling](https://www.danshapiro.com/blog/2026/12/search-smuggling/)
@@ -17,30 +17,34 @@ show it.
 
 **Rules**
 
-- **Keep your guess out of the query.** Search for the population and its sources: surveys,
-  fee schedules, rate cards, official or claims datasets, directories, listings. Never search
-  for a value, range, or verdict you expect: no dollar amounts, percentages, "costs $X", "is X
-  faster than Y", or "X is deprecated".
-- **Sample before you conclude.** Don't state or commit to an estimate until the data is in.
-  If you have a prior, say it's a prior and keep it out of the searches.
-- **Prefer distributions to anecdotes.** One source that publishes percentiles or a full
-  listing beats many pages that each quote one number. When you build a sample yourself, say
-  how you picked it and which segments it misses (for example, cash-only or enterprise tiers).
-- **Look for evidence that could prove you wrong.** Search the high end and the low end, and
-  look for sources that would contradict an early lead, with neutral wording. Watch your
-  follow-up queries too: drift toward a number you have already seen is the same bias.
+- **Use the full spectrum of real-world sources — judged by evidence, not academic pedigree.**
+  Pull from official docs, changelogs/release notes, RFCs, company & practitioner engineering
+  blogs, production postmortems, technical papers/whitepapers, benchmarks, datasets/surveys,
+  and current tech news. In fast-moving engineering, practitioner blogs, postmortems, and release
+  notes often beat academic papers by years — weigh every source by concrete mechanisms,
+  reproducible numbers, and disclosed methodology rather than venue prestige.
+- **Keep your guess out of the query.** Search for the topic, population, and source types:
+  engineering postmortems, architecture write-ups, release notes, benchmark methodologies,
+  surveys, fee schedules, or listings. Never search for a value, range, or verdict you expect:
+  no dollar amounts, percentages, "costs $X", "why X is better than Y", or "X is deprecated".
+- **Sample before you conclude.** Don't state or commit to an estimate or winner until the
+  evidence is in. If you have a prior, say it's a prior and keep it out of the searches.
+- **Prefer distributions and primary write-ups to second-hand hot takes.** One source with
+  reproducible benchmarks, production failure details, or percentiles beats ten SEO summaries
+  repeating one number. Note how you sampled and which segments or workloads it misses.
+- **Look for evidence that could prove you wrong.** Search both failure cases and success cases
+  with neutral wording so you surface production caveats alongside wins. Watch follow-up queries
+  too: drifting toward an early number or narrative is the same bias.
 - **Show your search log.** When an answer depends on research, list every query verbatim,
-  plus the sample size, the sources, and the selection bias that remains. A reader should be
-  able to check the queries as well as the links.
-- **Say so when the data runs out.** If the gathered data can't support the requested
-  statistic, report the range it does support and what is missing. Don't let a guess fill the
-  gap.
+  plus the sources consulted and any blind spots or selection bias that remain.
+- **Say so when the evidence runs out.** If gathered sources don't settle the question, report
+  what they do support and what remains unverified. Don't let a guess fill the gap.
 
 **Check before every search:** does this query contain a value or conclusion I expect? If yes,
-rewrite it to name the population or data source.
+rewrite it to name the subject and evidence type.
 
 | Smuggled | Neutral |
 |---|---|
 | `Seattle therapist $250 per session` | `Seattle therapist session fees survey`, `King County psychotherapy fee schedule` |
-| `senior Android engineer salary 200k Bangalore` | `Bangalore Android engineer salary distribution by level` |
-| `library X is faster than Y benchmark` | `library X vs Y benchmark methodology` |
+| `library X is faster than Y benchmark` | `library X vs Y benchmark methodology`, `library X production postmortem` |
+| `why framework X is dying 2026` | `framework X release notes migration experience 2026` |

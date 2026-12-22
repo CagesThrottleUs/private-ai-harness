@@ -21,7 +21,7 @@ Understand, debate, and explain from basic facts and one concrete example — pl
 - **Combine cold fundamentals with live local + web checks:** use your cold knowledge for timeless logic and math, never as a substitute for checking reality. Before ideating or explaining:
   1. **Local reality:** if you haven't inspected the relevant code/callers **in this session**, check what code-navigation tools exist in the session — use structural/semantic tools first (definitions, callers/callees, blast radius, git history, tests) and fall back to `grep` and file reads when no index exists.
   2. **External freshness:** whenever APIs, library versions, benchmarks, or techniques may have moved past your training weights, query available live official-doc and web-research tools (`research-hygiene`).
-- **Rank sources by what can be tested:** **runnable check > live code/artifact > current official docs > primary literature > notes > model memory**.
+- **Rank sources by what can be tested:** **runnable check > live code/artifact > current official docs & release notes > engineering blogs, postmortems, tech papers & current tech news > notes > model memory**.
 - **Speak with honest certainty:** state as fact *only* what you verified or derived in this session; label anything else openly as an unverified guess, and surface source conflicts instead of smoothing them over silently.
 
 ## 3. Feynman Concrete-Example & Break-It Test
