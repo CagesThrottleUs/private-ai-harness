@@ -25,7 +25,6 @@ What is true today, before anything changes.
 | Tool | Use when | You get |
 |---|---|---|
 | `systematic-debugging` | A bug, failing/flaky test, build/runtime failure, or suspected defect | Backward origin trace, upstream reachability check, bounded (`<=3`-try) dynamic cause proof (`UNVERIFIED` when env-blocked), and `A->B->A` causal fix verification |
-| `research-spike` | Feasibility, an A-vs-B comparison, or a POC where the answer is the deliverable | Time-boxed findings or an ADR; spike code is thrown away |
 
 ### Design
 
@@ -69,10 +68,8 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 
 | Tool | Use when | You get |
 |---|---|---|
-| `dispatching-parallel-agents` | Two or more independent tasks | Concurrent subagents with clean hand-offs |
 | `git-worktrees` | Creating a sibling worktree, delta-seeding its env via CoW/shared caches, syncing `main` or a branch, or cleaning up by PR status | A sibling `../<repo>-<slug>` workspace, synced components/builds, or donor-safe PR cleanup |
 | `refactoring` | Code works but has the wrong shape | Behavior-preserving moves, one per micro-commit, tests green after each |
-| `code-documentation` | Writing or changing a public construct | Full docs on public contracts and non-obvious invariants |
 
 ### Test
 
@@ -93,7 +90,6 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 |---|---|---|
 | `commit-discipline` | Writing a commit message | A Conventional Commit with a WHY body |
 | `pr-creator` | Opening a pull request | A drafted and opened PR |
-| `github-workflows` | GitHub Actions or PR automation | Workflow patterns |
 
 ### Meta
 
@@ -103,7 +99,6 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | `using-superpowers` | Finding and invoking skills on Claude Code, Codex, Copilot, or Gemini | How skills load and which tool names map on each host |
 | `writing-skills` | Creating or editing a skill | A skill tested against the failure it exists to prevent |
 | `caveman` | You want terse, low-token replies | A compressed output mode |
-| `sound-toggle` | You want to mute, unmute, toggle, or check harness hook audio (`assets/sounds/`) | Flips `~/.private-ai-harness/beep-disabled` across Claude Code, Copilot, Codex, and opencode |
 
 ## Subagents
 

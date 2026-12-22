@@ -30,12 +30,9 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 |-------|---------|---------|
 | `android-advisor` | `/android-advisor` | First `domain-overlay` instance — routes overlapping installed Android/Kotlin/Compose/KMP global skills to a single winner per sub-task with a stated tie-break reason; `/engineer` consults it first on Android work |
 | `caveman` | `/caveman` | 75% token reduction, full technical accuracy |
-| `code-documentation` | `/code-documentation` | Public-contract docs at authorship time |
 | `commit-discipline` | `/commit-discipline` | Conventional Commits + micro-commit rules |
-| `dispatching-parallel-agents` | `/dispatching-parallel-agents` | Parallel agent patterns for independent tasks |
 | `domain-overlay` | `/domain-overlay` | Pattern for a precedence+ordering layer over overlapping externally-installed global skills in one tech domain; `/engineer` consults the matching `<domain>-advisor` first |
 | `emil-design-eng` | `/emil-design-eng` | UI polish, component design, animation decisions, and invisible details |
-| `github-workflows` | `/github-workflows` | GH Actions and PR workflow patterns |
 | `partner-stance` | always on | Candid & warm partner stance: no praise openers, holds ground under pushback unless evidence changes, blind subagent escape hatch on long-thread drift, and natural human warmth on frustration/excitement without softening the technical bar; embedded in every host's global guidance |
 | `first-principles` | always on | Plain-English + technically precise Feynman understanding & comprehension rules: inspect reality via available structural/doc tools before `grep` fallback, expose silent assumptions + what breaks each first on changes, and explain via one concrete trace (`file:line` + blast radius) with progressive depth; embedded in every host's global guidance |
 | `divide-and-conquer` | always on | Stepwise design & build protocol referencing `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea` (measurable `stimulus -> response` trade-offs + riskiest-assumption probe) `-> 2. Smallest Parts` (deep information-hiding boundaries + cross-part contracts) `-> 3. Edge Cases` (trust boundaries, failure modes, races) `-> 4. Full Draft` (+ blind builder check when needed) `-> wait for "apply"`; embedded in every host's global guidance |
@@ -44,8 +41,6 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `pr-review` | `/pr-review` | Unified PR review (giving & receiving) — subagent-backed technical explanation first, falsifier-gated GitHub-style per-file comments (`criticality · dimension · Impact · Ask`), and mental-model-first batched comment resolution (`1 push` per round) |
 | `review-severity` | reference only | Shared 5-level severity scale (`blocker -> critical -> high -> med -> low`), gate consequences, and subagent-proposal vs. main-skill re-grading authority across every review |
 | `refactoring` | `/refactoring` | Behavior-preserving restructure with test guard at every micro-commit |
-| `research-spike` | `/research-spike` | Time-boxed feasibility, comparison, or POC investigation where the answer is the deliverable |
-| `sound-toggle` | `/sound-toggle` | Toggle, mute, unmute, or check harness hook audio (`assets/sounds/` via `~/.private-ai-harness/beep-disabled`) across Claude Code, Copilot CLI, Codex, and opencode |
 | `systematic-debugging` | `/systematic-debugging` | Root-cause & dynamic bug proving — backward origin trace, upstream caller reachability check, bounded (`<=3`-try) dynamic repro, `O(log N)` test-order bisection, and `A->B->A` causal fix verification |
 | `engineer` | `/engineer` | Front door to the tool catalogue — browse it, run a named skill or subagent, or describe a problem and get the fewest fitting tools with a reason each; does only what was asked and suggests next tools instead of chaining |
 | `test-driven-development` | `/test-driven-development` | Unified test authoring & TDD — caller/test graph impact check first, job-matched loops (`RED->GREEN`, caller bug repro + adjacent case, legacy pinning), example + property/fuzz + exhaustive state/interleaving + metamorphic + differential checks, and hermetic seam discipline |
@@ -92,7 +87,6 @@ session is the single Stop beep at the end.
 - Sounds: `assets/sounds/<Event>/default.mp3`, falls back to `assets/sounds/fallback.mp3`
 - Toggle on/off anytime:
   - **Copilot CLI (instant, 0 tokens):** `/sound:toggle` (optional: `on`, `off`, `status`)
-  - **Claude Code / Codex / opencode:** `/sound-toggle` (optional: `on`, `off`, `status`)
   - **Terminal:** `bash scripts/sound-toggle.sh [toggle|on|off|status]`
   - All three flip the shared sentinel `~/.private-ai-harness/beep-disabled` (or override per-shell with `PAH_BEEP_ENABLED=false`)
 

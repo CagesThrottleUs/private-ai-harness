@@ -44,7 +44,7 @@ Every review comment tags **criticality** (`review-severity`: `blocker | critica
 **Ask:** Fall back to `v1` when the header is absent, log legacy caller count, and add a compatibility test covering headerless requests.
 ```
 
-*(Post comments to GitHub via `github-workflows` only when asked.)*
+*(Post to GitHub only when asked — confirm `gh api user -q .login` first, then submit one atomic `gh api -X POST "repos/{owner}/{repo}/pulls/<n>/reviews" --input -` payload with `commit_id: <headRefOid>`, `event`, summary `body`, and `comments[{path, line, side: "RIGHT", body}]` so comments pin inline rather than dumping one top-level comment.)*
 
 ---
 
