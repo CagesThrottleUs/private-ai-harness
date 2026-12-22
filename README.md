@@ -29,19 +29,16 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | Skill | Trigger | Purpose |
 |-------|---------|---------|
 | `android-advisor` | `/android-advisor` | First `domain-overlay` instance — routes overlapping installed Android/Kotlin/Compose/KMP global skills to a single winner per sub-task with a stated tie-break reason; `/engineer` consults it first on Android work |
-| `brainstorming` | `/brainstorming` | Draw out what the user wants and why (open-question first message, play-back, sizing), then compare approaches before implementing |
 | `caveman` | `/caveman` | 75% token reduction, full technical accuracy |
 | `code-documentation` | `/code-documentation` | Public-contract docs at authorship time |
 | `commit-discipline` | `/commit-discipline` | Conventional Commits + micro-commit rules |
-| `design-principles` | `/design-principles` | DRY, KISS, YAGNI, SOLID, GoF patterns — planning and review lens |
 | `dispatching-parallel-agents` | `/dispatching-parallel-agents` | Parallel agent patterns for independent tasks |
 | `domain-overlay` | `/domain-overlay` | Pattern for a precedence+ordering layer over overlapping externally-installed global skills in one tech domain; `/engineer` consults the matching `<domain>-advisor` first |
 | `emil-design-eng` | `/emil-design-eng` | UI polish, component design, animation decisions, and invisible details |
 | `github-workflows` | `/github-workflows` | GH Actions and PR workflow patterns |
-| `high-level-design` | `/high-level-design` | C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs |
 | `partner-stance` | always on | Candid & warm partner stance: no praise openers, holds ground under pushback unless evidence changes, blind subagent escape hatch on long-thread drift, and natural human warmth on frustration/excitement without softening the technical bar; embedded in every host's global guidance |
 | `first-principles` | always on | Plain-English + technically precise Feynman understanding & comprehension rules: inspect reality via available structural/doc tools before `grep` fallback, expose silent assumptions + what breaks each first on changes, and explain via one concrete trace (`file:line` + blast radius) with progressive depth; embedded in every host's global guidance |
-| `divide-and-conquer` | always on | Stepwise problem-solving & build protocol referencing `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea -> 2. Smallest Parts -> 3. Edge Cases -> 4. Full Draft -> wait for "apply"` (`ponytail` for code); embedded in every host's global guidance |
+| `divide-and-conquer` | always on | Stepwise design & build protocol referencing `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea` (measurable `stimulus -> response` trade-offs + riskiest-assumption probe) `-> 2. Smallest Parts` (deep information-hiding boundaries + cross-part contracts) `-> 3. Edge Cases` (trust boundaries, failure modes, races) `-> 4. Full Draft` (+ blind builder check when needed) `-> wait for "apply"`; embedded in every host's global guidance |
 | `research-hygiene` | always on | Anti-search-smuggling rules: no guessed values in search queries, sample before concluding, report every query; embedded in every host's global guidance |
 | `pr-creator` | `/pr-creator` | Draft and open PRs with compliant messages |
 | `pr-review-non-negotiables` | reference only | Global tool-agnostic review checklist (backward compat, migration, perf, reuse, testing, security, why/ROI, UX, determinism, over/underengineering, compatibility matrix); referenced from user-global CLAUDE.md so it applies to every reviewer in every repo |
