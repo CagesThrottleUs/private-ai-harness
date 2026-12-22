@@ -124,14 +124,13 @@ installer after an agent definition changes.
 
 | Agent | Model | Purpose |
 |-------|-------|---------|
-| `pr-reviewer` | opus | PR diff review — 6 dimensions (incl. AI-authored-code risk) + concrete impact & why per finding + regression-test check for fix-typed commits + global non-negotiables gate |
+| `pr-reviewer` | opus | PR & code review (diff or `TARGET_PATHS`) — technical before->after mechanism summary, direct/contextual/latent hunt across 7 dimensions with caller-reachability falsifier gate, and GitHub-style per-file inline comments (`blocker->low`) |
 | `security-reviewer` | opus | Threat modeling, attack surface, auth/authz chains, cryptography |
 | `test-quality-reviewer` | opus | Two-sided test quality & CI-economics gate across all test paradigms (unit, `Red-on-Base` bug regression, pinning/snapshot, property/metamorphic, differential, integration/contract, seeded simulation/chaos, E2E/visual/a11y, tail-latency) — verifies RIPR fault falsification while cutting negative-ROI CI and co-evolution tax |
-| `full-project-reviewer` | opus | Holistic audit: code quality, security, reliability, performance + global non-negotiables gate |
 | `language-expert-reviewer` | opus | Language-veteran review across 9 dimensions centered on behavioral correctness, invariant integrity, and language fit — not feature checklists. Supports C++, Rust, Python, TypeScript, Go, Java. |
 | `test-scenario-reviewer` | opus | Pre-code test-scenario gate — reviews any planned scenario list or matrix (plain 1-line bullets, grouped rule examples, PR/Jira notes, docs, or spec) before test or production code exists: blind rule/transition/bug-fix gap check, realistic-mistake honesty & natural-language smell check, 6 check types x cheapest hermetic boundary, MC/DC on high-risk decisions, determinism, Native/Android-client-RTL/Web-service hazards, CI/E2E bloat cuts, and open behavior questions separated for the human. |
 
-Code review agents (`pr-reviewer`, `security-reviewer`, `test-quality-reviewer`, `full-project-reviewer`, `language-expert-reviewer`) require `BASE_SHA` and `HEAD_SHA` (`test-quality-reviewer` takes optional `CONTEXT` and `AFFECTED_TESTS`). `pr-reviewer` also accepts optional `DIFF_FILE`, `PR_NUMBER` (read existing review threads via `gh` to flag adverse prior advice and amplify sound suggestions), and `REVIEW_POLICY` (repo review-policy file; auto-checks `.ai/review-policy.md` then repo-root `review-policy.md`).
+Code review agents (`pr-reviewer`, `security-reviewer`, `test-quality-reviewer`, `language-expert-reviewer`) require `BASE_SHA` and `HEAD_SHA` (`pr-reviewer` also accepts `TARGET_PATHS` for non-diff module/repo audits, plus optional `DESCRIPTION`, `PR_NUMBER`, and repo-root `REVIEW_POLICY`; `test-quality-reviewer` takes optional `CONTEXT` and `AFFECTED_TESTS`).
 All reviewer agents accept optional `REPORT_FILE` — if present, full findings are written there and only the verdict summary is returned to context.
 Test-scenario agents (`test-scenario-reviewer`) require `SCENARIOS` and `INTENT` (file paths or inline notes/bullets); `DESIGN_CONTEXT`, `ITERATION` (`k/N`), and `REPORT_FILE` optional.
 See each `agents/<name>.md` for the full input contract.
@@ -153,7 +152,6 @@ See each `agents/<name>.md` for the full input contract.
 | `pr-reviewer` | opus | High — multi-dim code review, security patterns, AI-authored-code failure modes | ✅ Correct |
 | `security-reviewer` | opus | High — threat modeling, cryptographic correctness, trust boundary reasoning | ✅ Correct |
 | `test-quality-reviewer` | opus | High — RIPR strong-mutation reasoning, boundary/seam judgment, oracle validity across pinning/property/simulation/integration paradigms, and marginal CI-cost trade-offs | ✅ Correct (Sonnet would miss subtle oracle & seam failures) |
-| `full-project-reviewer` | opus | High — cross-file coherence, architectural pattern reasoning | ✅ Correct |
 | `language-expert-reviewer` | opus | High — language-standard nuances, UB, ownership, unsafe invariants | ✅ Correct |
 | `test-scenario-reviewer` | opus | High — "would a subtly wrong implementation pass this scenario?" and "is this the cheapest level that can observe the behavior?" are judgment calls, as are MC/DC independence on real decision logic and spotting implied failure modes | ✅ Correct |
 

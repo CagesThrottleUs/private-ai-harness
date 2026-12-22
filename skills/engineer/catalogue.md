@@ -121,11 +121,10 @@ file and returns only the verdict.
 
 | Subagent | Checks | Needs | Model |
 |---|---|---|---|
-| `pr-reviewer` | A diff across six dimensions, including AI-authored-code risk, plus regression-test presence | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA` (+ optional `REQUIREMENTS`) | opus |
+| `pr-reviewer` | Technical before->after mechanism shift, then direct/contextual/latent defect hunt across 7 dimensions with a caller-reachability falsifier gate + GitHub-style per-file inline comments (`blocker->low`) | `BASE_SHA`, `HEAD_SHA` (or `TARGET_PATHS`; optional `DESCRIPTION`, `PR_NUMBER`, `REVIEW_POLICY`, `REPORT_FILE`) | opus |
 | `security-reviewer` | A threat model of the change, auth chains, crypto, injection, secrets | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA` | opus |
 | `test-quality-reviewer` | Any test or diff coverage (unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, seeded simulation/chaos, E2E/visual/a11y, tail-perf): RIPR bug falsification + CI/maintenance cost cuts | `BASE_SHA`, `HEAD_SHA` | opus |
 | `language-expert-reviewer` | Behavior, invariants, and language fit, judged by a veteran of that language | `LANGUAGE`, `STANDARD`, `SCOPE` (+ SHAs for a diff) | opus |
-| `full-project-reviewer` | A whole-codebase audit: quality, docs, security, reliability, performance | none (whole repo) | opus |
 
 ## Scripts and references
 

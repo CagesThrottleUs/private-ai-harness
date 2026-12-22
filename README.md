@@ -66,10 +66,9 @@ hosts.
 
 | Agent | Purpose |
 |-------|---------|
-| `pr-reviewer` | PR review across code, security, design, completeness, fix-commit regression-test presence, and the global non-negotiables gate |
+| `pr-reviewer` | PR & code review (diff or `TARGET_PATHS`) — technical before->after mechanism shift, 7-dimension direct/contextual/latent hunt with caller-reachability falsifier gate, and GitHub-style per-file inline comments (`blocker->low`) |
 | `security-reviewer` | Threat modeling, attack surface, auth/authz chains |
 | `test-quality-reviewer` | Two-sided test quality & CI-economics gate across unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, simulation/chaos, E2E/visual/a11y, and perf tests |
-| `full-project-reviewer` | Holistic audit across quality, security, reliability, performance |
 | `language-expert-reviewer` | Language-veteran review: type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety — C++/Rust/Python/TS/Go/Java |
 | `test-scenario-reviewer` | Pre-code test-scenario gate — reviews plain 1-line bullets, notes, or matrices before code exists: rule/transition/bug-fix coverage, realistic coding mistakes caught, cheapest hermetic boundary, MC/DC, determinism, Native/Android-client-RTL/Web hazards, CI bloat cuts, and open behavior questions |
 
