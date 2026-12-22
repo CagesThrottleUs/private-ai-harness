@@ -56,7 +56,6 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `test-driven-development` | `/test-driven-development` | Unified test authoring & TDD — caller/test graph impact check first, job-matched loops (`RED->GREEN`, caller bug repro + adjacent case, legacy pinning), example + property/fuzz + exhaustive state/interleaving + metamorphic + differential checks, and hermetic seam discipline |
 | `git-worktrees` | `/git-worktrees` | Sibling worktree lifecycle (`../<repo>-<slug>`): CoW/cache delta-seeding without mutating `main`, repo-convention commit + build sync, and PR-status donor-safe cleanup |
 | `using-superpowers` | `/using-superpowers` | Leverage MCP tools effectively |
-| `verification-before-completion` | `/verification-before-completion` | Verify before marking done |
 | `visual-pdf-artifacts` | `/visual-pdf-artifacts` | Human-facing specs, architecture reviews, plans, work summaries, comprehension maps, and Feynman explanations as self-contained, closed-loop 16:9 presentation PDFs paired with editable HTML + vector SVG — dynamic per-deck art direction (`impeccable`, `taste-skill`, `emil-design-eng`), intentional 2D canvas density, explicit rationale/assumptions/open decisions, verified by Chrome DOM/SVG/geometry/density/closure gate, Ghostscript visual inspection, and CTM-aware Acrobat comment iteration loop |
 | `writing-skills` | `/writing-skills` | Author new skills |
 
@@ -77,7 +76,6 @@ hosts.
 | `test-quality-reviewer` | Two-sided test quality & CI-economics gate across unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, simulation/chaos, E2E/visual/a11y, and perf tests |
 | `full-project-reviewer` | Holistic audit across quality, security, reliability, performance |
 | `language-expert-reviewer` | Language-veteran review: type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety — C++/Rust/Python/TS/Go/Java |
-| `linter-reviewer` | **Sonnet** — Linter gate validator: language detection, correct 2025 tool (Ruff/Biome/golangci-lint/Clippy), zero output, type checker, no new suppressions |
 | `test-scenario-reviewer` | Pre-code test-scenario gate — reviews plain 1-line bullets, notes, or matrices before code exists: rule/transition/bug-fix coverage, realistic coding mistakes caught, cheapest hermetic boundary, MC/DC, determinism, Native/Android-client-RTL/Web hazards, CI bloat cuts, and open behavior questions |
 
 ### Hooks

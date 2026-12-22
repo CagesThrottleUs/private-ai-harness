@@ -60,7 +60,6 @@ static analysis) but do not replace the human gate on high-blast-radius code.
 | `test-scenario-reviewer` | `/review scenarios` | Before tests or production code — checks every rule/transition has a scenario catching realistic coding mistakes at the cheapest hermetic boundary. |
 | `security-reviewer` | `/review security` | PR touches auth, input handling, data access, external communication, config, or adds new endpoints/handlers. |
 | `language-expert-reviewer` | `/review lang` | When language depth matters: C++/Rust/Go/Python/TS/Java/Kotlin. Checks type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety. |
-| `linter-reviewer` | `/review lint` | Linter and type-checker zero-output gate with no new suppressions. |
 | `full-project-reviewer` | `/review full` | Before releases, after major milestones, full codebase audit. Not per-PR. |
 | **Full PR suite** | `/review all` | Multi-dimension PRs where code, tests, and security all warrant parallel independent subagents. Not required as a flat multi-agent tax on small, single-concern PRs. |
 

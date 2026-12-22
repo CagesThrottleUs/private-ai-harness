@@ -91,7 +91,6 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 | `closing-review-loops` | Fixes are done and you are about to re-trigger a reviewer | All findings batched, self-reviewed, pushed once |
 | `pr-review-non-negotiables` | A checklist any review applies | Backward compatibility, migration, performance, reuse, tests, security, and more |
 | `review-severity` | Grading findings across code, tests, scenarios, designs, or proofs | Shared 5-level scale (`blocker -> critical -> high -> med -> low`), gate consequences, and subagent-proposal vs. main-skill re-grading authority |
-| `verification-before-completion` | Before saying done, committing, or opening a PR | Evidence: tests run, linter clean |
 
 ### Ship
 
@@ -132,7 +131,6 @@ file and returns only the verdict.
 | `test-quality-reviewer` | Any test or diff coverage (unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, seeded simulation/chaos, E2E/visual/a11y, tail-perf): RIPR bug falsification + CI/maintenance cost cuts | `BASE_SHA`, `HEAD_SHA` | opus |
 | `language-expert-reviewer` | Behavior, invariants, and language fit, judged by a veteran of that language | `LANGUAGE`, `STANDARD`, `SCOPE` (+ SHAs for a diff) | opus |
 | `full-project-reviewer` | A whole-codebase audit: quality, docs, security, reliability, performance | none (whole repo) | opus |
-| `linter-reviewer` | The right linter and type checker ran, zero output, no new suppressions | `PROJECT_ROOT`, `CHANGED_FILES` | sonnet |
 
 ## Scripts and references
 

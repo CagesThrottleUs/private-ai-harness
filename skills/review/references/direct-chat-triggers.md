@@ -11,8 +11,6 @@ after compaction. Read it at the step that points here.
 | "review my test scenarios" / "check test scenarios" | `/review scenarios` |
 | "security review" / "check for vulnerabilities" | `/review security` |
 | "language review" / "C++ review" / "Rust review" / "Kotlin review" / "expert review" / "check idioms" | `/review lang` |
-| "review the HLD" / "check the design doc" / "review architecture doc" / "validate HLD" | `/review hld` |
-| "check linter" / "lint gate" | `/review lint` |
 | "full review" / "audit the codebase" | `/review full` |
 | "review everything" / "full suite" | `/review all` |
 | "review auto" / "choose reviewers for this codebase" / "review my codebase and pick agents" | `/review auto` |

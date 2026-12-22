@@ -112,7 +112,7 @@ After all moves for this smell:
 [run full test suite, not just covering tests]
 ```
 
-All tests pass. Run `verification-before-completion` (lint gate). Then the final commit if there are any uncommitted cosmetic cleanups.
+All tests pass and the repo's configured lint/typecheck passes (`exit 0`). Then make the final commit if there are any uncommitted cosmetic cleanups.
 
 ## Red flags
 

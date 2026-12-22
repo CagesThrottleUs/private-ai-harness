@@ -66,7 +66,7 @@ Where each survivor fires as the work moves through its stages:
 | TDD **test** | skydoves-testing |
 | perf-sensitive code | skydoves-perf + chrisbanes stability-diagnostics |
 | KMP / Nav3 modules | Meet-Miyani / Drjacky as their scope guards allow |
-| `verification-before-completion` | **hamen audit** (Android pre-review gate) → then perf check with skydoves-perf |
+| pre-review / pre-commit verify | **hamen audit** (Android pre-review gate) → then perf check with skydoves-perf |
 
 ## 4. Pre-review audit gate
 

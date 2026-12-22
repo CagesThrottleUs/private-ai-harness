@@ -19,7 +19,6 @@ Single entry point for all reviews. Routes to the right reviewer subagent(s), co
 | `/review scenarios` | Pre-code test scenario review (`test-scenario-reviewer`) |
 | `/review security` | Adversarial security review (`security-reviewer`) |
 | `/review lang` | Language-veteran review (`language-expert-reviewer`) |
-| `/review lint` | Linter & type-check gate (`linter-reviewer`) |
 | `/review full` | Full project review (`full-project-reviewer` — whole codebase) |
 | `/review all` | Full PR-scoped suite (`pr-reviewer` + applicable `test-quality-reviewer` / `security-reviewer` in parallel); use for multi-dimension PRs, not as a default tax on small single-concern PRs |
 | `/review auto` | Publish every available reviewer and its purpose, then choose and run applicable reviewers on the requested codebase or diff |
@@ -45,7 +44,6 @@ the `Agent` tool. Codex, opencode, and Copilot use the installed custom agent
 | `security-reviewer` | PR diff | Any PR touching auth, input, data access, external comms, config |
 | `language-expert-reviewer` | PR diff or full | Type system, UB, ownership, idioms, concurrency, error handling |
 | `full-project-reviewer` | Entire codebase | Before releases, after major milestones, holistic audit |
-| `linter-reviewer` | Changed files and lint output | Language-specific lint/type-check gate, suppressions |
 
 ---
 
@@ -83,7 +81,6 @@ HEAD=$(git rev-parse HEAD)
 | `/review scenarios` | `test-scenario-reviewer` | `SCENARIOS`, `INTENT` (+ optional `DESIGN_CONTEXT`, `ITERATION`) |
 | `/review security` | `security-reviewer` | `DESCRIPTION`, `BASE_SHA`, `HEAD_SHA` |
 | `/review lang`¹ | `language-expert-reviewer` | `LANGUAGE`, `STANDARD`, `SCOPE`, `BASE_SHA`, `HEAD_SHA` |
-| `/review lint` | `linter-reviewer` | `PROJECT_ROOT`, `CHANGED_FILES` |
 | `/review full` | `full-project-reviewer` | (no SHA inputs — whole codebase) |
 
 ¹ Ask: `LANGUAGE` (required), `STANDARD` (optional, default latest stable), `SCOPE` (`diff` default or `full`).
