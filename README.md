@@ -32,7 +32,6 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `brainstorming` | `/brainstorming` | Draw out what the user wants and why (open-question first message, play-back, sizing), then compare approaches before implementing |
 | `caveman` | `/caveman` | 75% token reduction, full technical accuracy |
 | `code-documentation` | `/code-documentation` | Public-contract docs at authorship time |
-| `codebase-comprehension` | `/codebase-comprehension` | Map symbols, callers, data flow, and dependencies before changing unfamiliar code |
 | `commit-discipline` | `/commit-discipline` | Conventional Commits + micro-commit rules |
 | `design-principles` | `/design-principles` | DRY, KISS, YAGNI, SOLID, GoF patterns — planning and review lens |
 | `dispatching-parallel-agents` | `/dispatching-parallel-agents` | Parallel agent patterns for independent tasks |
@@ -41,7 +40,7 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `github-workflows` | `/github-workflows` | GH Actions and PR workflow patterns |
 | `high-level-design` | `/high-level-design` | C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs |
 | `partner-stance` | always on | Candid & warm partner stance: no praise openers, holds ground under pushback unless evidence changes, blind subagent escape hatch on long-thread drift, and natural human warmth on frustration/excitement without softening the technical bar; embedded in every host's global guidance |
-| `first-principles` | always on | Plain-English understanding & Feynman explanation rules: check rules/assumptions/breaking cases before agreeing, separate derived logic from live reality checks, and explain via a 1-2 line core model + one concrete toy example + break-it boundary test; embedded in every host's global guidance |
+| `first-principles` | always on | Plain-English + technically precise Feynman understanding & comprehension rules: inspect reality via available structural/doc tools before `grep` fallback, expose silent assumptions + what breaks each first on changes, and explain via one concrete trace (`file:line` + blast radius) with progressive depth; embedded in every host's global guidance |
 | `divide-and-conquer` | always on | Stepwise problem-solving & build protocol referencing `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea -> 2. Smallest Parts -> 3. Edge Cases -> 4. Full Draft -> wait for "apply"` (`ponytail` for code); embedded in every host's global guidance |
 | `research-hygiene` | always on | Anti-search-smuggling rules: no guessed values in search queries, sample before concluding, report every query; embedded in every host's global guidance |
 | `pr-creator` | `/pr-creator` | Draft and open PRs with compliant messages |
@@ -56,7 +55,6 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | `review` | `/review`, `/review auto` | Multi-dimension review; auto lists every reviewer and its purpose, selects relevant agents and codebase/diff scopes, and reports skipped agents without changing `/review all` |
 | `sound-toggle` | `/sound-toggle` | Toggle, mute, unmute, or check harness hook audio (`assets/sounds/` via `~/.private-ai-harness/beep-disabled`) across Claude Code, Copilot CLI, Codex, and opencode |
 | `systematic-debugging` | `/systematic-debugging` | Root-cause & dynamic bug proving — backward origin trace, upstream caller reachability check, bounded (`<=3`-try) dynamic repro, `O(log N)` test-order bisection, and `A->B->A` causal fix verification |
-| `teacher` | `/teacher` | Learning track, separate from build work, that checks and deepens your own understanding — evidence-maps actual vs. ideal solution (cited, no hand-waving), Socratic-questions the drift without ever stating the fix, assigns near/far transfer exercises, grades on return, logs for spaced re-quizzing |
 | `engineer` | `/engineer` | Front door to the tool catalogue — browse it, run a named skill or subagent, or describe a problem and get the fewest fitting tools with a reason each; does only what was asked and suggests next tools instead of chaining |
 | `test-driven-development` | `/test-driven-development` | Unified test authoring & TDD — caller/test graph impact check first, job-matched loops (`RED->GREEN`, caller bug repro + adjacent case, legacy pinning), example + property/fuzz + exhaustive state/interleaving + metamorphic + differential checks, and hermetic seam discipline |
 | `git-worktrees` | `/git-worktrees` | Sibling worktree lifecycle (`../<repo>-<slug>`): CoW/cache delta-seeding without mutating `main`, repo-convention commit + build sync, and PR-status donor-safe cleanup |

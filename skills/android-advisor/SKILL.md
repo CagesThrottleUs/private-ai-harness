@@ -60,7 +60,7 @@ Where each survivor fires as the work moves through its stages:
 
 | Stage | Android skill(s) |
 |---|---|
-| `codebase-comprehension` | rcosteira79 (architecture map); silvermoon `android-viewmodel` if MVVM |
+| understand / area map (`first-principles`) | rcosteira79 (architecture map); silvermoon `android-viewmodel` if MVVM |
 | design / mockups (UI features) | ceorkm, baoyu — mockups only |
 | TDD **GREEN** (write code) | chrisbanes (Compose + Kotlin) + rcosteira79 (wiring); aldefy to verify an androidx API before use |
 | TDD **test** | skydoves-testing |

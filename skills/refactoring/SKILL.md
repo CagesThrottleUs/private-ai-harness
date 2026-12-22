@@ -44,9 +44,8 @@ If you can't name the smell in one phrase, the scope is too large — narrow it.
 
 ## Step 2 — Comprehension + blast radius
 
-Run `codebase-comprehension` (inline) on the target area:
-- Map the symbol(s) to restructure + their callers
-- Note `codegraph_impact` — what else references this area
+Map the target area with available code-navigation tools (`first-principles` §2):
+- Map the symbol(s) to restructure + their callers and blast radius
 - Identify which tests cover the area (these are your behavior guard)
 - If the target wasn't handed to you, prefer recently/frequently-changed files (`git log`) — deepening pays off where change concentrates (YAGNI)
 

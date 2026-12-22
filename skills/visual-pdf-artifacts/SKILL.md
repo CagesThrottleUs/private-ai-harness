@@ -3,7 +3,7 @@ name: visual-pdf-artifacts
 description: >
   Use whenever producing a human-facing technical document for review, sign-off,
   or learning — specs, RFCs, architecture reviews, HLDs, implementation plans,
-  work summaries, codebase comprehension maps, or Feynman/teacher explanations —
+  work summaries, subsystem maps, or Feynman explanations —
   or when the user says they added comments to a PDF in Acrobat. Authors a
   self-contained, closed-loop 16:9 presentation PDF paired with an editable HTML
   source, lets the agent choose a fresh, non-slop visual identity per deck
@@ -269,8 +269,6 @@ Acrobat-annotated PDF):
   `colorize`, `harden`), `taste-skill` (`design-taste-frontend`,
   `high-end-visual-design`), and `emil-design-eng` pair directly with this skill
   when selecting a deck's art direction or critiquing rasterized slides.
-- **Engineering skills:** when invoked alongside `brainstorming`,
-  `high-level-design`, `writing-plans`, `teacher`, or `codebase-comprehension`,
-  preserve each skill's own invariants (for example, keep `teacher`'s Iron Law —
-  **no solutions** in Socratic dossiers — and keep machine-parsed `.md`
-  specs/plans intact alongside the 16:9 presentation PDF).
+- **Engineering skills:** when invoked alongside other skills (e.g.,
+  `high-level-design`), preserve each skill's own invariants alongside the 16:9
+  presentation PDF.

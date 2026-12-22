@@ -353,7 +353,7 @@ from global_rules import always_on_rules, sync_fenced_block
 body = f"""## Private AI Harness
 
 - Skills auto-load from `~/.copilot/skills/` (symlinked to the harness `skills/` tree)
-  — invoke by describing the task, or by name (e.g. "use the teacher skill").
+  — invoke by describing the task, or by name (e.g. "use the systematic-debugging skill").
 - `/engineer` is the front door: it shows the catalogue of every skill and
   subagent, runs a named tool, or picks tools for a request. Nothing chains
   on its own; when a tool works best after another, explain why and ask.

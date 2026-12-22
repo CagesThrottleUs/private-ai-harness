@@ -61,7 +61,7 @@ you ship.
   than they do until asked to explain them step by step (Rozenblit & Keil,
   "The Misunderstood Limits of Folk Science", 2002). The Feynman technique
   (explain simply, find the gap, go back to the source) is the test;
-  `teacher` runs it on purpose.
+  `first-principles` runs it on every turn.
 - **Choose how deeply you own each piece.** *Teach*: you could teach it line
   by line (the core). *Explain*: you know why it is shaped this way and what
   it trades off. *Trust*: tests prove it, and you deliberately don't
@@ -103,7 +103,7 @@ either.
 1. **Pick the fewest tools** — choose only what helps from `/engineer`; nothing chains behind your back.
 2. **Lock invariants & test scenarios** — agree on the core rules, failure boundaries, and realistic coding mistakes to catch before writing code.
 3. **Co-build & verify** — write tests and code over fast hermetic seams, interrogating every unasked assumption at the depth you chose (*Teach*, *Explain*, or *Trust*).
-4. **Explain it back** — verify you hold the mental model (`teacher` or concrete trace), find any fuzzy link, and close it.
+4. **Explain it back** — verify you hold the mental model via a concrete trace and exposed silent assumptions (`first-principles`), find any fuzzy link, and close it.
 5. **Keep the harness lean** — prefer existing tools over new ones; cut anything that adds ceremony or trades away understanding.
 
 ## The Long Game

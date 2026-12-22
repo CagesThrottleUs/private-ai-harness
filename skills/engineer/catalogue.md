@@ -11,7 +11,7 @@ would catch and asks whether to run it first.
   returns a verdict plus findings. Dispatch it as `private-ai-harness:<name>`
   on Claude Code, or `private-ai-harness-<name>` on Codex, opencode, and Copilot.
 
-Jobs: [Understand](#understand) · [Learn](#learn) · [Define](#define) ·
+Jobs: [Understand](#understand) · [Define](#define) ·
 [Design](#design) · [Build](#build) · [Test](#test) · [Review](#review) ·
 [Ship](#ship) · [Meta](#meta) · [Subagents](#subagents) ·
 [Scripts and references](#scripts-and-references)
@@ -24,15 +24,8 @@ What is true today, before anything changes.
 
 | Tool | Use when | You get |
 |---|---|---|
-| `codebase-comprehension` | You are about to change code you don't know well | The relevant symbols, callers, data flow, and dependencies, cited `file:line` |
 | `systematic-debugging` | A bug, failing/flaky test, build/runtime failure, or suspected defect | Backward origin trace, upstream reachability check, bounded (`<=3`-try) dynamic cause proof (`UNVERIFIED` when env-blocked), and `A->B->A` causal fix verification |
 | `research-spike` | Feasibility, an A-vs-B comparison, or a POC where the answer is the deliverable | Time-boxed findings or an ADR; spike code is thrown away |
-
-### Learn
-
-| Tool | Use when | You get |
-|---|---|---|
-| `teacher` | You want to check or deepen your own understanding of code or a concept | A cited actual-vs-ideal dossier, Socratic questions (never the answer), transfer exercises, a spaced re-quiz log |
 
 ### Define
 
@@ -49,11 +42,11 @@ What to build and why.
 | `high-level-design` | A new service, data model, external integration, or security boundary | An HLD: C4 diagrams, STRIDE threat model, failure modes, capacity, ADRs |
 | `design-principles` | Decomposing, planning, or reviewing structure | DRY, KISS, YAGNI, SOLID, and GoF applied as a lens |
 | `partner-stance` | Every conversation: acting as a candid, warm co-builder rather than a yes-man or cold machine; always on in every host | Stress-tests claims without praise openers, holds ground under pushback unless facts change, isolates long-thread drift via blind subagent, and meets human moments in natural sentences without softening the bar |
-| `first-principles` | Understanding a problem, explaining how something works, debating trade-offs, or checking notes and assumptions; always on in every host | Basic facts + three-part debate check before agreeing, verified-vs-guessed honesty (`research-hygiene`), and Feynman's 1-2 line core model + concrete toy example + break-it boundary test |
+| `first-principles` | Understanding a problem, explaining code or concepts, debating trade-offs, or checking notes and changes; always on in every host | Plain-English + technically precise Feynman trace, tool-agnostic repo/doc inspection, silent-assumption X-ray on changes, and progressive depth |
 | `divide-and-conquer` | Solving, designing, or changing anything (code, specs, skills, fixes, refactors); always on in every host | Builds on `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea -> 2. Smallest Parts -> 3. Edge Cases -> 4. Full Draft`, waiting for user `"apply"` before executing (`ponytail` for code) |
 | `research-hygiene` | Searching to estimate a value (rates, prices, percentiles) or settle a factual question; always on in every host | Neutral queries with no smuggled guess, a distribution-first sample, and a verbatim search log |
 | `emil-design-eng` | UI polish, component, and animation decisions | Design-engineering judgment on the details that make a UI feel right |
-| `visual-pdf-artifacts` | Producing human-facing specs, architecture reviews, plans, work summaries, comprehension maps, or Feynman/teacher explanations — or iterating on Acrobat PDF comments | Self-contained, closed-loop 16:9 presentation PDF paired with editable HTML + inline vector SVG — dynamic per-deck art direction (`impeccable`, `taste-skill`, `emil-design-eng`), intentional 2D canvas density, explicit rationale/assumptions/open decisions, verified by headless Chrome DOM/SVG/geometry/density/closure gates and Ghostscript PNG inspection, plus a CTM-aware Acrobat comment-reading loop |
+| `visual-pdf-artifacts` | Producing human-facing specs, architecture reviews, plans, work summaries, subsystem maps, or Feynman explanations — or iterating on Acrobat PDF comments | Self-contained, closed-loop 16:9 presentation PDF paired with editable HTML + inline vector SVG — dynamic per-deck art direction (`impeccable`, `taste-skill`, `emil-design-eng`), intentional 2D canvas density, explicit rationale/assumptions/open decisions, verified by headless Chrome DOM/SVG/geometry/density/closure gates and Ghostscript PNG inspection, plus a CTM-aware Acrobat comment-reading loop |
 | `android-advisor` | Android, Kotlin, Compose, or KMP work | Which installed Android skill wins for each sub-task, and in what order |
 | `domain-overlay` | Several installed skills overlap in one technology domain | The pattern for writing a `<domain>-advisor` like `android-advisor` |
 

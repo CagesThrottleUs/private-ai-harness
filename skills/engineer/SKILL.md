@@ -3,7 +3,7 @@ name: engineer
 description: >
   Front door to the harness catalogue of skills and subagents. Invoke as
   /engineer to browse the catalogue, /engineer <job> (understand, define,
-  design, build, test, review, ship, learn) to see one group,
+  design, build, test, review, ship) to see one group,
   /engineer <tool> to run that skill or subagent directly, or /engineer
   <request> to have the best-fitting tools picked for a problem. A library, not
   a pipeline: a tool runs only when it fits what was asked.
@@ -31,7 +31,7 @@ grouped by the job it does. Read it before choosing.
 
 ## Picking tools for a request
 
-1. **Name the job.** Say what the request needs: understand, learn, define,
+1. **Name the job.** Say what the request needs: understand, define,
    design, build, test, review, or ship. One request can span two.
 2. **Pick the fewest tools that do it**, usually one or two. For each, one
    line: tool, why it fits, what it produces. When the choice was close, name
@@ -90,7 +90,6 @@ conversation; read the verdict first, then the file if needed.
 - **Let them predict first.** Before revealing a test result, a root cause, or
   a review verdict that the user is reasoning about, give them the chance to
   say what they expect. Scored predictions are how judgment gets calibrated.
-- `teacher` is the tool for deliberately checking and deepening understanding.
 
 ## Keeping the catalogue true
 

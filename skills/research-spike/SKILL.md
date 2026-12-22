@@ -28,12 +28,12 @@ If the question is vague, turn it into a testable question first.
 
 ### Phase 1 — Map existing context
 
-Run `codebase-comprehension` (inline) on the area affected by the decision.
+Map the area affected by the decision using available code-navigation tools (`first-principles` §2).
 
 Also check:
-- `gh search code` for how the existing codebase approaches similar problems
-- Context7 / vendor docs for current API behavior of each option
-- Public benchmarks or case studies (web search) if performance is the question
+- How the existing codebase or org approaches similar problems
+- Current official vendor/library docs for API behavior of each option
+- Public benchmarks or case studies (web search, `research-hygiene`) if performance is the question
 
 ### Phase 2 — Investigate options
 
