@@ -119,7 +119,9 @@ blank.
 - **Dead space** is unallocated emptiness — usually an empty bottom band or
   abandoned right column caused by under-scaled diagrams or thin slide content.
 - Use `verify-layout.py`'s per-slide telemetry (`verticalReachPct` and
-  `canvasFillPct`) plus Ghostscript PNG inspection to catch dead space:
+  `canvasFillPct`) plus Ghostscript PNG inspection to catch dead space (mark
+  deliberate section-divider or single-statement focal slides with
+  `data-intentionally-sparse` so telemetry focuses on body slides):
   - If a diagram looks small above a big blank area, **scale the SVG up** and
     give its nodes larger, more readable typography and annotations.
   - If a slide only states *what* and leaves empty room, **close the epistemic
@@ -207,8 +209,9 @@ prints razor-sharp:
    horizontal and ≥ 10px vertical padding) before running `verify-layout.py`.
 4. **Vector arrows via `<defs><marker>`:** draw all flow connections with vector
    `<line>` / `<path>` + `<marker>` arrowheads — never Unicode arrows (`→`, `↓`)
-   masquerading as connectors. Route paths cleanly around boxes so lines never
-   cut through text.
+   masquerading as connectors. Route paths cleanly around boxes and labels so
+   strokes never cut through `<text>` (`verify-layout.py` enforces
+   `svg-connector-collision`).
 5. **Group `<rect>` + `<text>` in a `<g>`** so `verify-layout.py` reliably pairs
    each text label with its containing shape and verifies zero overflow or
    sibling overlap.

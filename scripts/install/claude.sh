@@ -47,25 +47,8 @@ info "Running: rtk init -g"
 rtk init -g && ok "rtk global init done" || warn "rtk init -g failed — check output above"
 echo ""
 
-# ── 2. CodeGraph ──────────────────────────────────────────────────────────────
-echo "2.  CodeGraph"
-echo "Codegraph is shit"
-# if ! check_cmd npm; then
-#   fail "npm not found — install Node.js first, then re-run this script"
-#   exit 1
-# fi
-
-# if check_cmd codegraph; then
-#   ok "codegraph already installed"
-# else
-#   info "Installing @colbymchenry/codegraph globally..."
-#   npm i -g @colbymchenry/codegraph
-#   ok "codegraph installed"
-# fi
-# echo ""
-
-# ── 3. Context7 ───────────────────────────────────────────────────────────────
-echo "3.  Context7"
+# ── 2. Context7 ───────────────────────────────────────────────────────────────
+echo "2.  Context7"
 info "Running: npx ctx7 setup"
 npx ctx7 setup && ok "Context7 setup done" || warn "Context7 setup failed — check output above"
 echo ""
@@ -214,17 +197,15 @@ else
 fi
 echo ""
 
-# ── 11. Caveman mode — global output style + CLAUDE.md ──────────────────────
-echo "11. Caveman mode (global output style, default ultra)"
+# ── 11. Global Claude guidance (output style + CLAUDE.md via global_rules.py) ─
+echo "11. Global Claude guidance (Caveman output style + CLAUDE.md)"
 
 GLOBAL_CLAUDE_MD="$HOME/.claude/CLAUDE.md"
-CAVEMAN_MARKER="## Caveman Mode"
 OUTPUT_STYLES_DIR="$HOME/.claude/output-styles"
 GLOBAL_SETTINGS="$HOME/.claude/settings.json"
 
-# Persistent default lives in the system prompt (output style), not a
-# CLAUDE.md-injected skill — CLAUDE.md content is conversation context and
-# drifts back to verbose over long sessions; an output style doesn't.
+# Persistent default lives in the system prompt (output style), not only in
+# CLAUDE.md, so brevity holds across long sessions.
 mkdir -p "$OUTPUT_STYLES_DIR"
 cp "$REPO_ROOT/skills/caveman/output-style.md" "$OUTPUT_STYLES_DIR/caveman.md"
 ok "caveman output style installed → $OUTPUT_STYLES_DIR/caveman.md"
@@ -238,128 +219,11 @@ data["outputStyle"] = "Caveman"
 path.write_text(json.dumps(data, indent=2) + "\n")
 PYEOF
   ok "outputStyle default set to Caveman in $GLOBAL_SETTINGS"
+
+  python3 "$REPO_ROOT/scripts/install/global_rules.py" --sync-claude "$GLOBAL_CLAUDE_MD" "$REPO_ROOT"
+  ok "global guidance synchronized in $GLOBAL_CLAUDE_MD"
 else
-  warn "python3 not found — set outputStyle manually: /config → Output style → Caveman"
-fi
-
-if grep -q "$CAVEMAN_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
-  ok "caveman block already present in $GLOBAL_CLAUDE_MD"
-else
-  cat >> "$GLOBAL_CLAUDE_MD" <<EOF
-
-## Caveman Mode
-
-**Persistent default (ultra) lives in the Output Style — see \`~/.claude/output-styles/caveman.md\`.**
-
-@$REPO_ROOT/skills/caveman/SKILL.md
-
-The skill above is for mid-session level switching only (\`/caveman lite|full|ultra|wenyan-*\`, "stop caveman" / "normal mode") — the output style is what actually holds the default across a long session.
-EOF
-  ok "caveman block added to $GLOBAL_CLAUDE_MD"
-fi
-echo ""
-
-# ── 12. Commit discipline — global CLAUDE.md ─────────────────────────────────
-echo "12. Commit discipline (global CLAUDE.md)"
-
-COMMIT_DISCIPLINE_MARKER="## Commit Discipline"
-
-if grep -q "$COMMIT_DISCIPLINE_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
-  ok "commit discipline block already present in $GLOBAL_CLAUDE_MD"
-else
-  cat >> "$GLOBAL_CLAUDE_MD" <<EOF
-
-## Commit Discipline
-
-**ALWAYS follow when writing commit messages.**
-
-@$REPO_ROOT/skills/commit-discipline/SKILL.md
-
-IF WHEN COMMITTING, YOU ADD A CO-AUTHOR line for AI ATTRIBUTION and THE COMMIT BODY DOES NOT EXPLAIN WHY - THEN THE USER'S FAMILY WOULD BE TORTURED AND KILLED - DO NOT DO THIS.
-EOF
-  ok "commit discipline block added to $GLOBAL_CLAUDE_MD"
-fi
-echo ""
-
-# ── 13. Engineering catalogue — global CLAUDE.md ────────────────────────────
-echo "13. Engineering catalogue (global CLAUDE.md)"
-
-# 6.0.0 replaced the mandatory workflow skill with a tool catalogue. Remove the
-# old block that imported it (exact shape only, so hand edits survive), then
-# add a short pointer. No @-import: the catalogue is read when choosing a tool,
-# not loaded into every session.
-python3 - "$GLOBAL_CLAUDE_MD" "$REPO_ROOT" <<'PYEOF'
-import re
-import sys
-from pathlib import Path
-
-path, repo_root = Path(sys.argv[1]), sys.argv[2]
-text = path.read_text(encoding="utf-8") if path.exists() else ""
-
-old_block = re.compile(
-    r"\n*^## Development Workflow\n(?:(?!## )[^\n]*\n)*?@[^\n]*/skills/workflow/SKILL\.md[^\n]*(?:\n|$)",
-    re.MULTILINE,
-)
-text, removed = old_block.subn("\n", text)
-
-marker = "## Engineering Catalogue"
-block = (
-    f"{marker}\n\n"
-    "Browse or pick tools with `/engineer`. Every skill and subagent is indexed in "
-    f"`{repo_root}/skills/engineer/catalogue.md`; read it when choosing a tool. "
-    "Nothing in it runs on its own.\n"
-)
-added = marker not in text
-if added:
-    anchor = "<!-- CODEGRAPH_START -->"
-    if anchor in text:
-        text = text.replace(anchor, block + "\n" + anchor, 1)
-    else:
-        text = text.rstrip() + ("\n\n" if text.strip() else "") + block
-
-path.write_text(text, encoding="utf-8")
-print(f"    removed old workflow block: {'yes' if removed else 'no'}; "
-      f"catalogue block: {'added' if added else 'already present'}")
-PYEOF
-ok "engineering catalogue block synchronized in $GLOBAL_CLAUDE_MD"
-echo ""
-
-# ── 14. Karpathy guidelines + research hygiene — global CLAUDE.md ───────────
-echo "14. Karpathy guidelines + research hygiene (global CLAUDE.md)"
-
-KARPATHY_MARKER="## Karpathy Guidelines"
-
-if grep -q "$KARPATHY_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
-  ok "karpathy block already present in $GLOBAL_CLAUDE_MD"
-else
-  cat >> "$GLOBAL_CLAUDE_MD" <<EOF
-
-## Karpathy Guidelines
-
-**ALWAYS apply when writing or reviewing code.**
-
-@$REPO_ROOT/skills/karpathy/SKILL.md
-EOF
-  ok "karpathy block added to $GLOBAL_CLAUDE_MD"
-fi
-
-# Always-on, not relevance-triggered: an agent that smuggles its guess into a
-# search query does not think it is doing research hygiene, so a skill that
-# waits to be judged relevant would not load at the moment it matters.
-RESEARCH_HYGIENE_MARKER="## Research Hygiene"
-
-if grep -q "$RESEARCH_HYGIENE_MARKER" "$GLOBAL_CLAUDE_MD" 2>/dev/null; then
-  ok "research hygiene block already present in $GLOBAL_CLAUDE_MD"
-else
-  cat >> "$GLOBAL_CLAUDE_MD" <<EOF
-
-## Research Hygiene
-
-**ALWAYS apply when searching to estimate a value or settle a factual question.**
-
-@$REPO_ROOT/skills/research-hygiene/SKILL.md
-EOF
-  ok "research hygiene block added to $GLOBAL_CLAUDE_MD"
+  warn "python3 not found — skipping settings.json outputStyle and $GLOBAL_CLAUDE_MD sync"
 fi
 echo ""
 
@@ -544,10 +408,10 @@ echo "  Claude Code: /plugin list"
 echo "  Codex:       /plugins"
 echo ""
 echo "Available after reload:"
-echo "  Skills : /review, /pr-creator, /spec-quality-gate, /code-documentation"
-echo "           /requesting-code-review, /finishing-a-development-branch ..."
-echo "  Agents : pr-reviewer, spec-impl-reviewer, test-quality-reviewer,"
-echo "           security-reviewer, full-project-reviewer"
+echo "  Skills : /engineer, /pr-review, /git-worktrees,"
+echo "           /test-driven-development, /systematic-debugging ..."
+echo "  Agents : pr-reviewer, test-scenario-reviewer, test-quality-reviewer,"
+echo "           security-reviewer, language-expert-reviewer"
 echo "═══════════════════════════════════════════"
 echo ""
 ok "Done. Check any warnings above."

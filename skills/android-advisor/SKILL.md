@@ -60,17 +60,17 @@ Where each survivor fires as the work moves through its stages:
 
 | Stage | Android skill(s) |
 |---|---|
-| `codebase-comprehension` | rcosteira79 (architecture map); silvermoon `android-viewmodel` if MVVM |
+| understand / area map (`first-principles`) | rcosteira79 (architecture map); silvermoon `android-viewmodel` if MVVM |
 | design / mockups (UI features) | ceorkm, baoyu — mockups only |
 | TDD **GREEN** (write code) | chrisbanes (Compose + Kotlin) + rcosteira79 (wiring); aldefy to verify an androidx API before use |
 | TDD **test** | skydoves-testing |
 | perf-sensitive code | skydoves-perf + chrisbanes stability-diagnostics |
 | KMP / Nav3 modules | Meet-Miyani / Drjacky as their scope guards allow |
-| `verification-before-completion` | **hamen audit** (Android pre-review gate) → then perf check with skydoves-perf |
+| pre-review / pre-commit verify | **hamen audit** (Android pre-review gate) → then perf check with skydoves-perf |
 
 ## 4. Pre-review audit gate
 
-Before `requesting-code-review` / `/review`, run **hamen/compose_skill** as the
+Before `pr-review`, run **hamen/compose_skill** as the
 Android self-audit, then a **skydoves-perf** stability pass on any changed
 `@Composable`. Fix findings first. This is the gate that keeps the human reviewer
 and QE from finding what the agent could have caught — the whole reason this

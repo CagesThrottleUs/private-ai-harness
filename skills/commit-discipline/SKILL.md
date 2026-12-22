@@ -89,8 +89,7 @@ Closes #128
 
 ## PR Title and Description
 
-Same rules apply — PR title = commit subject, PR body = commit body.
-Every PR title and body must be directly copyable as a commit message.
+Same rules apply — PR title = commit subject, PR body = commit body (respecting any repo `.github/pull_request_template.md` sections while keeping prose focused on **WHY**, never a file list). Check branch cohesion before opening via `gh pr create` (split if unrelated concerns accumulated; use `--draft` when follow-up items remain).
 
 Verify before opening:
 ```bash

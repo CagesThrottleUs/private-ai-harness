@@ -2,7 +2,6 @@
 # `install_hud <settings.json>`. Needs ok/info/warn/check_cmd and REPO_ROOT.
 # Sets HUD_SET=1 only when the statusLine now points at the harness HUD, so a
 # caller retires an old HUD only once the new one is in place.
-# @spec_id SPEC-3 @req_id REQ-008
 
 install_hud() {
   local settings="$1" icons=unicode code=0

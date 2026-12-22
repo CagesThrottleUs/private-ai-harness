@@ -91,29 +91,18 @@ import sys
 path = Path(sys.argv[1])
 repo_root = sys.argv[2]
 sys.path.insert(0, f"{repo_root}/scripts/install")
-from global_rules import always_on_rules
+from global_rules import always_on_rules, sync_fenced_block
 
-start = "<!-- private-ai-harness:start -->"
-end = "<!-- private-ai-harness:end -->"
-block = f"""{start}
-## Private AI Harness
+body = f"""## Private AI Harness
 
 - `private-ai-harness:engineer` is the front door: it shows the catalogue of every skill and subagent, runs a named tool, or picks tools for a request. Nothing chains on its own; when a tool works best after another, explain why and ask.
-- Apply `private-ai-harness:karpathy` and `private-ai-harness:commit-discipline` when writing code or commit messages.
+- Apply `ponytail` when writing or refactoring code and `private-ai-harness:commit-discipline` when writing commit messages.
 - Use the `private-ai-harness-<agent-name>` Codex custom agents when a harness skill requests a named reviewer.
 - Read `private-ai-harness:using-superpowers` for Codex tool and subagent mappings when a skill uses Claude-oriented tool names.
 
-{always_on_rules(repo_root)}
-{end}"""
+{always_on_rules(repo_root)}"""
 
-current = path.read_text(encoding="utf-8") if path.exists() else ""
-if start in current and end in current:
-    before, remainder = current.split(start, 1)
-    _, after = remainder.split(end, 1)
-    updated = before.rstrip() + "\n\n" + block + after
-else:
-    updated = current.rstrip() + ("\n\n" if current.strip() else "") + block + "\n"
-path.write_text(updated, encoding="utf-8")
+sync_fenced_block(path, body)
 PYEOF
   ok "global guidance synchronized in $GLOBAL_AGENTS"
   if [[ -s "$CODEX_HOME/AGENTS.override.md" ]]; then

@@ -1,6 +1,5 @@
 // Host-neutral HUD state, shared by the statusline renderer and every host's
 // feeder (Copilot extension, Claude Code hooks).
-// @spec_id SPEC-3 @req_id REQ-002 REQ-004
 //
 // Layout: $PRIVATE_AI_HARNESS_HUD_DIR (default ~/.private-ai-harness/hud), mode 0700
 //   <sessionId>/session.json         facts the statusline stdin lacks (effort, workdir)

@@ -21,32 +21,6 @@ This harness is a single entry point into a composable ecosystem of AI capabilit
 - **Zero switching cost** — every capability accessible from the same surface, same context, same flow.
 - **Progressive accumulation** — plugins install over time as needs emerge. The harness grows with the work.
 
-## The Spec Is the Contract
-
-Modern AI-assisted development is moving away from reading code toward reading specs. The harness is built on this premise: requirements are the first thing you read; code is read to the depth you choose to own it.
-
-Inspired by the [SQLite testing philosophy](https://sqlite.org/testing.html) and the DO-178B aviation safety standard, the quality bar for specs here is not "good enough to communicate intent." It is: **a spec is a testable statement of truth.**
-
-### The Rules
-
-**Every requirement is explicit.**
-No undocumented behavior. If behavior exists but is not in the spec, it is either documented immediately or treated as a bug. Undocumented behavior causes project failure, not a warning.
-
-**Every requirement maps to a test.**
-A requirement without a test is a wish, not a contract. Test coverage is derived from the spec, not from the code. Code is the implementation detail; the spec-test pair is the artifact that matters.
-
-**Every line of code maps to a requirement.**
-No code exists without a traceable reason. Dead code violates the contract. If it cannot be traced to a requirement, it is deleted.
-
-**Zero assumptions in tests and requirements**
-Tests break every assumption. No mocking of behavior that should be verified. No "this probably works." Every dependency, every boundary condition, every edge case is exercised.
-Requirements are rejected if they cannot be tested along with requirements
-
-**Zero drift between spec and behavior.**
-Documented behavior must exactly match actual behavior. The test suite is the proof. If they diverge, the spec wins — the code is wrong, not the spec.
-
-This approach is not bureaucratic overhead. It is the mechanism by which AI-generated code remains trustworthy at scale. The spec quality determines the code quality. There is no other lever.
-
 ## Ownership Through Understanding
 
 Most code is now written by an agent and rarely read line by line, so
@@ -70,14 +44,14 @@ you ship.
   numbers) and at attacking inferences. Drawing the inference is the skill,
   so keep it.
 - **Validation points and asks; it does not hand over the fix.** In
-  [Anthropic's 2026 randomized trial](https://www.anthropic.com/research/AI-assistance-coding-skills)
-  (52 developers learning a new library), the AI group scored 50% on a
-  follow-up comprehension quiz against 67% for those coding by hand, with the
-  largest gap in debugging. How the AI was used mattered more than whether:
-  conceptual questions scored 65%, and generating code then questioning it
-  until it made sense scored 86%. Delegating scored 39%, and having the AI
-  debug your code scored 24%. Each pattern group had 2–7 people, so read
-  these as a direction, not a law.
+  [Shen & Tamkin's 2026 randomized trial](https://arxiv.org/html/2601.20245v3)
+  (52 developers learning a new library), developers using AI scored 15.4
+  percentage points lower (`4.15/27` points) on an immediate comprehension
+  quiz than those coding unaided, with no significant speed gain and the
+  largest drop on debugging. Observational usage patterns pointed the same way:
+  asking conceptual questions and interrogating generated code until it made
+  sense preserved understanding, whereas delegating drafting or debugging
+  eroded it.
 - **Predict, then check.** Before a test runs, a root cause is revealed, or a
   reviewer reports, write down what you expect, then score it. Intuition
   becomes trustworthy only with fast, honest feedback (Kahneman & Klein,
@@ -87,7 +61,7 @@ you ship.
   than they do until asked to explain them step by step (Rozenblit & Keil,
   "The Misunderstood Limits of Folk Science", 2002). The Feynman technique
   (explain simply, find the gap, go back to the source) is the test;
-  `teacher` runs it on purpose.
+  `first-principles` runs it on every turn.
 - **Choose how deeply you own each piece.** *Teach*: you could teach it line
   by line (the core). *Explain*: you know why it is shaped this way and what
   it trades off. *Trust*: tests prove it, and you deliberately don't
@@ -125,13 +99,12 @@ either.
 
 ## The Operating Model
 
-0. **Understand first** — your own read of the problem: facts, inferences, a first guess, a prediction.
-1. **Pick the tools** — the fewest from the catalogue (`/engineer`) that do the job.
-2. **Write the spec** — requirements as testable statements of truth, when the work warrants one.
-3. **Write the tests** — derived from the spec, covering every requirement and assumption.
-4. **Generate the code** — AI produces the implementation; the tests are the acceptance criterion; you interrogate it to the depth you chose.
-5. **Explain it back** — teach it, find the gaps, close them.
-6. **Grow the harness** — prefer wrapping an existing plugin to building one; if a tool doesn't make the work faster without costing understanding, remove it.
+0. **Think first** — write down your own read of the problem (facts, constraints, first guess, open questions), then let the AI fetch live reality and stress-test your framing.
+1. **Pick the fewest tools** — choose only what helps from `/engineer`; nothing chains behind your back.
+2. **Lock invariants & test scenarios** — agree on the core rules, failure boundaries, and realistic coding mistakes to catch before writing code.
+3. **Co-build & verify** — write tests and code over fast hermetic seams, interrogating every unasked assumption at the depth you chose (*Teach*, *Explain*, or *Trust*).
+4. **Explain it back** — verify you hold the mental model via a concrete trace and exposed silent assumptions (`first-principles`), find any fuzzy link, and close it.
+5. **Keep the harness lean** — prefer existing tools over new ones; cut anything that adds ceremony or trades away understanding.
 
 ## The Long Game
 

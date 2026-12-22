@@ -17,7 +17,6 @@
 //                                            resumes (no second subagent.started)
 // The list also restores state after an extension reload mid-session.
 //
-// @spec_id SPEC-3 @req_id REQ-001 REQ-004 REQ-005
 // Loaded live with the harness plugin; no install step.
 // Config:   PRIVATE_AI_HARNESS_HUD=off disables it.
 // Errors:   ~/.private-ai-harness/hud/errors.jsonl
@@ -296,7 +295,6 @@ async function main() {
 
 // ── Selftest ──────────────────────────────────────────────────────────────────
 
-// @spec_id SPEC-3 @validates_req REQ-001 REQ-004 REQ-005
 async function selftest() {
   const failures = [];
   let total = 0;

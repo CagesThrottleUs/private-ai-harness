@@ -348,15 +348,12 @@ import sys
 path = Path(sys.argv[1])
 repo_root = sys.argv[2]
 sys.path.insert(0, f"{repo_root}/scripts/install")
-from global_rules import always_on_rules
+from global_rules import always_on_rules, sync_fenced_block
 
-start = "<!-- private-ai-harness:start -->"
-end = "<!-- private-ai-harness:end -->"
-block = f"""{start}
-## Private AI Harness
+body = f"""## Private AI Harness
 
 - Skills auto-load from `~/.copilot/skills/` (symlinked to the harness `skills/` tree)
-  — invoke by describing the task, or by name (e.g. "use the teacher skill").
+  — invoke by describing the task, or by name (e.g. "use the systematic-debugging skill").
 - `/engineer` is the front door: it shows the catalogue of every skill and
   subagent, runs a named tool, or picks tools for a request. Nothing chains
   on its own; when a tool works best after another, explain why and ask.
@@ -366,17 +363,9 @@ block = f"""{start}
 - Repos built with this harness already ship an `AGENTS.md`; Copilot coding
   agent and Copilot CLI read it natively — no extra step needed per repo.
 
-{always_on_rules(repo_root)}
-{end}"""
+{always_on_rules(repo_root)}"""
 
-current = path.read_text(encoding="utf-8") if path.exists() else ""
-if start in current and end in current:
-    before, remainder = current.split(start, 1)
-    _, after = remainder.split(end, 1)
-    updated = before.rstrip() + "\n\n" + block + after
-else:
-    updated = current.rstrip() + ("\n\n" if current.strip() else "") + block + "\n"
-path.write_text(updated, encoding="utf-8")
+sync_fenced_block(path, body)
 PYEOF
 ok "global guidance synchronized in $GLOBAL_INSTRUCTIONS"
 echo ""

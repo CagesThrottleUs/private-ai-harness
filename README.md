@@ -29,64 +29,23 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 | Skill | Trigger | Purpose |
 |-------|---------|---------|
 | `android-advisor` | `/android-advisor` | First `domain-overlay` instance — routes overlapping installed Android/Kotlin/Compose/KMP global skills to a single winner per sub-task with a stated tie-break reason; `/engineer` consults it first on Android work |
-| `brainstorming` | `/brainstorming` | Draw out what the user wants and why (open-question first message, play-back, sizing), then design/spec before implementing |
-| `business-context-intake` | `/business-context-intake` | Before brainstorming — captures user problem, JTBD, measurable success metrics, compliance constraints, non-goals; best before design (advice, not a gate) |
 | `caveman` | `/caveman` | 75% token reduction, full technical accuracy |
-| `code-documentation` | `/code-documentation` | Spec-traceable docs at authorship time |
-| `commit-discipline` | `/commit-discipline` | Conventional Commits + micro-commit rules |
-| `design-principles` | `/design-principles` | DRY, KISS, YAGNI, SOLID, GoF patterns — planning and review lens |
-| `dispatching-parallel-agents` | `/dispatching-parallel-agents` | Parallel agent patterns for independent tasks |
+| `commit-discipline` | `/commit-discipline` | Conventional Commits + WHY-focused PR titles/bodies + micro-commit rules |
 | `domain-overlay` | `/domain-overlay` | Pattern for a precedence+ordering layer over overlapping externally-installed global skills in one tech domain; `/engineer` consults the matching `<domain>-advisor` first |
-| `executing-plans` | `/executing-plans` | Structured plan execution with checkpoints |
-| `finishing-a-development-branch` | `/finishing-a-development-branch` | Pre-merge checklist |
-| `ci-pipeline-setup` | `/ci-pipeline-setup` | After worktree creation — platform-agnostic pipeline spec + config for GitHub Actions/GitLab CI/Jenkins/CircleCI/Azure DevOps/Bitbucket |
-| `deployment-workflow` | `/deployment-workflow` | Before PR deployment-ready — deployment strategy, zero-downtime migration checklist, rollback procedure, smoke tests, release notes |
-| `api-contract-first` | `/api-contract-first` | Before any handler/gRPC implementation — OpenAPI 3.1 or .proto spec, Spectral linting, Prism mock server, CI lint job; hard gate before handler code |
-| `e2e-testing` | `/e2e-testing` | Before finishing a user-facing feature — Playwright POM + auth fixtures + semantic locators + CI post-deploy E2E job against staging |
-| `load-testing` | `/load-testing` | Before finishing a feature with NFR targets — k6 smoke/load/stress/spike/soak scripts with thresholds tied to spec NFRs, CI performance job |
-| `integration-testing` | `/integration-testing` | During TDD GREEN for components with external I/O — Testcontainers (real DB/queue/cache), transaction rollback isolation, factory pattern, Pact contract tests |
-| `property-based-testing` | `/property-based-testing` | During TDD's white-box pass for invariant-bearing functions (round-trip, idempotence, algebraic law) — generates Hypothesis/fast-check/jqwik/proptest tests instead of hand-picked examples |
-| `formal-verification` | `/formal-verification` | Risk-gated critical-core proof (crypto, auth/authz, money, consensus, `unsafe`) in a language with a verifier — full-deductive (Rust/Verus, Dafny, Ada/SPARK, C/Frama-C, Java/OpenJML) or bounded (C++/CBMC·ESBMC); escalates a property-based invariant to a machine-checked contract, web-confirms the toolchain, falls back to `property-based-testing` when no verifier exists; runs `formal-verification-reviewer` |
-| `observability-standards` | `/observability-standards` | After first API endpoint — OTel structured logging, golden signal metrics, SLO doc, alert rules, per-alert runbooks |
-| `github-workflows` | `/github-workflows` | GH Actions and PR workflow patterns |
-| `high-level-design` | `/high-level-design` | After spec-quality-gate — C4 diagrams, tech selection, STRIDE threat model, failure modes, capacity planning, ADRs |
-| `karpathy` | `/karpathy` | Anti-LLM-coding-pitfall guidelines |
+| `emil-design-eng` | `/emil-design-eng` | UI polish, component design, animation decisions, and invisible details |
+| `partner-stance` | always on | Candid & warm partner stance: no praise openers, holds ground under pushback unless evidence changes, blind subagent escape hatch on long-thread drift, and natural human warmth on frustration/excitement without softening the technical bar; embedded in every host's global guidance |
+| `first-principles` | always on | Plain-English + technically precise Feynman understanding & comprehension rules: inspect reality via available structural/doc tools before `grep` fallback, expose silent assumptions + what breaks each first on changes, and explain via one concrete trace (`file:line` + blast radius) with progressive depth; embedded in every host's global guidance |
+| `divide-and-conquer` | always on | Stepwise design & build protocol referencing `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea` (measurable `stimulus -> response` trade-offs + riskiest-assumption probe) `-> 2. Smallest Parts` (deep information-hiding boundaries + cross-part contracts) `-> 3. Edge Cases` (trust boundaries, failure modes, races) `-> 4. Full Draft` (+ blind builder check when needed) `-> wait for "apply"`; embedded in every host's global guidance |
 | `research-hygiene` | always on | Anti-search-smuggling rules: no guessed values in search queries, sample before concluding, report every query; embedded in every host's global guidance |
-| `pr-creator` | `/pr-creator` | Draft and open PRs with compliant messages |
-| `pr-review-non-negotiables` | reference only | Global tool-agnostic review checklist (backward compat, migration, perf, reuse, testing, security, why/ROI, UX, determinism, over/underengineering, compatibility matrix); referenced from user-global CLAUDE.md so it applies to every reviewer in every repo |
-| `prefer-deterministic-over-ai` | `/prefer-deterministic-over-ai` | Reach for grep/ast before LLM |
-| `giving-code-review` | `/giving-code-review` | Act as reviewer via `gh` on someone else's PR, or self-review your own first — explains the change first (concepts and architecture), reviews directly and dispatches targeted independent subagent(s) sized to diff risk instead of fanning out on every PR size, then drafts per-file PR comments graded blocker→low by dimension with concrete impact + why and an approve/request-changes verdict; doubled rigor + trust-but-verify in self-review mode |
-| `receiving-code-review` | `/receiving-code-review` | How to act on review feedback — verify before implementing, propagate the fix to every sibling occurrence and analogous path (CLI vs MCP, primary vs fallback), every call site of a changed shared helper, plus a determinism check on new concurrency; then a Proportionality Gate — simpler fix or a follow-up ticket, not a maximal rewrite |
-| `closing-review-loops` | `/closing-review-loops` | Close a review round to zero negotiable rounds — batch findings, fix once, internal self-review clean before re-triggering any external reviewer, push once; re-checks cumulative size/cohesion every round and reports a commits/LOC receipt |
-| `requesting-code-review` | `/requesting-code-review` | How to request a review; gates external re-trigger on `closing-review-loops` |
-| `review` | `/review`, `/review auto` | Multi-dimension review; auto lists every reviewer and its purpose, selects relevant agents and codebase/diff scopes, and reports skipped agents without changing `/review all` |
-| `sound-toggle` | `/sound-toggle` | Toggle, mute, unmute, or check harness hook audio (`assets/sounds/` via `~/.private-ai-harness/beep-disabled`) across Claude Code, Copilot CLI, Codex, and opencode |
-| `feature-flags` | `/feature-flags` | For gradual rollout/A/B test/kill switch — OpenFeature SDK, naming conventions, flag registry, CI hygiene |
-| `infrastructure-as-code` | `/infrastructure-as-code` | When feature needs new infrastructure — Terraform/Pulumi with pinned versions, remote state, environment separation, tfsec CI |
-| `database-erd` | `/database-erd` | During HLD or writing-plans for DB changes — Mermaid erDiagram with entities, FKs, cardinality, index strategy |
-| `visual-regression` | `/visual-regression` | For UI features — Playwright toHaveScreenshot(), animations disabled, baselines in git, pinned Docker CI |
-| `chaos-engineering` | `/chaos-engineering` | For resilience NFR services — k6 fault injection, Toxiproxy network faults, steady state hypothesis, CI chaos job |
-| `deterministic-simulation-testing` | `/deterministic-simulation-testing` | For concurrent/distributed components — seeded, replayable fault injection (TigerBeetle VOPR / FoundationDB style) so a failing multi-fault interleaving reproduces exactly from its seed |
-| `incident-response` | `/incident-response` | For production services — severity matrix, IC role, postmortem template (Google SRE standard), MTTD/MTTR targets |
-| `delivery-metrics` | `/delivery-metrics` | Score the harness's own delivery — DORA four keys + reliability and Flow Framework flow efficiency, derived from manifest phase timestamps + cost-ledger; never fabricates failure-dependent keys; runs `delivery-metrics-reviewer` |
-| `onboarding-guide` | `/onboarding-guide` | On first production release — synthesizes HLD, ADRs, OpenAPI, SLOs into wiki/ONBOARDING.md with 8 required sections |
-| `outcome-review` | `/outcome-review` | After ship (and at HEART-aligned checkpoints) — measures north-star + input metrics vs target with cited sources, renders persevere/iterate/kill, feeds the portfolio; rejects fabricated numbers; closes the measurement loop |
-| `dast-testing` | `/dast-testing` | DAST for externally-facing services — ZAP baseline (PRs), API scan (staging), Nuclei, SARIF to Security tab, fails on HIGH |
-| `api-versioning` | `/api-versioning` | For externally-facing APIs — versioning strategy ADR, breaking change policy, Sunset headers, migration guide template, CI oasdiff breaking change detection |
-| `sequence-diagram` | `/sequence-diagram` | During HLD §5 or writing-plans for 3+ component flows — Mermaid sequenceDiagram with auth, error paths, sync/async, retry; runs `sequence-diagram-reviewer` |
-| `portfolio-management` | `/portfolio-management` | Layer above one epic — SAFe Portfolio Kanban, WSJF ranking, WIP limits (Little's Law), cross-epic dependency DAG, OKR linkage; proposes the next epic to start; runs `portfolio-reviewer` |
-| `service-scaffolding` | `/service-scaffolding` | Golden-path scaffold for a NEW service (CNCF Platform Eng L3) — CI, observability, contract stub, tests, runbook, resource limits, catalog entry, scorecard from birth; runs `service-scaffolding-reviewer` |
-| `spec-quality-gate` | `/spec-quality-gate` | Gate on spec completeness before coding — zero-cost `pre-lint.sh` format check (incl. required `north_star` field) runs before the Opus reviewer |
-| `subagent-driven-development` | `/subagent-driven-development` | Orchestrate subagents for implementation |
-| `systematic-debugging` | `/systematic-debugging` | Scientific debugging with condition-based waiting |
-| `teacher` | `/teacher` | Learning track, separate from build work, that checks and deepens your own understanding — evidence-maps actual vs. ideal solution (cited, no hand-waving), Socratic-questions the drift without ever stating the fix, assigns near/far transfer exercises, grades on return, logs for spaced re-quizzing |
+| `pr-review` | `/pr-review` | Unified PR review (giving & receiving) — subagent-backed technical explanation first, falsifier-gated GitHub-style per-file comments (`criticality · dimension · Impact · Ask`), and mental-model-first batched comment resolution (`1 push` per round) |
+| `review-severity` | reference only | Shared 5-level severity scale (`blocker -> critical -> high -> med -> low`), gate consequences, and subagent-proposal vs. main-skill re-grading authority across every review |
+| `refactoring` | `/refactoring` | Behavior-preserving restructure with test guard at every micro-commit |
+| `systematic-debugging` | `/systematic-debugging` | Root-cause & dynamic bug proving — backward origin trace, upstream caller reachability check, bounded (`<=3`-try) dynamic repro, `O(log N)` test-order bisection, and `A->B->A` causal fix verification |
 | `engineer` | `/engineer` | Front door to the tool catalogue — browse it, run a named skill or subagent, or describe a problem and get the fewest fitting tools with a reason each; does only what was asked and suggests next tools instead of chaining |
-| `test-driven-development` | `/test-driven-development` | Red-green-refactor TDD loop |
-| `using-git-worktrees` | `/using-git-worktrees` | Parallel branches without stash churn |
+| `test-driven-development` | `/test-driven-development` | Unified test authoring & TDD — caller/test graph impact check first, job-matched loops (`RED->GREEN`, caller bug repro + adjacent case, legacy pinning), example + property/fuzz + exhaustive state/interleaving + metamorphic + differential checks, and hermetic seam discipline |
+| `git-worktrees` | `/git-worktrees` | Sibling worktree lifecycle (`../<repo>-<slug>`): CoW/cache delta-seeding without mutating `main`, repo-convention commit + build sync, and PR-status donor-safe cleanup |
 | `using-superpowers` | `/using-superpowers` | Leverage MCP tools effectively |
-| `verification-before-completion` | `/verification-before-completion` | Verify before marking done |
 | `visual-pdf-artifacts` | `/visual-pdf-artifacts` | Human-facing specs, architecture reviews, plans, work summaries, comprehension maps, and Feynman explanations as self-contained, closed-loop 16:9 presentation PDFs paired with editable HTML + vector SVG — dynamic per-deck art direction (`impeccable`, `taste-skill`, `emil-design-eng`), intentional 2D canvas density, explicit rationale/assumptions/open decisions, verified by Chrome DOM/SVG/geometry/density/closure gate, Ghostscript visual inspection, and CTM-aware Acrobat comment iteration loop |
-| `writing-plans` | `/writing-plans` | Plan documents that agents can execute |
 | `writing-skills` | `/writing-skills` | Author new skills |
 
 ### Agents
@@ -95,45 +54,17 @@ Claude Code exposes agents as `private-ai-harness:<name>`. The Codex installer
 generates equivalent `private-ai-harness-<name>` custom agents from the same
 Markdown definitions, the opencode installer generates
 `private-ai-harness-<name>` subagents the same way, and the Copilot installer
-renders each into a `~/.agents/skills/<name>/SKILL.md` Agent Skill — so
-reviewer prompts do not drift between hosts.
+renders each into `~/.copilot/agents/private-ai-harness-<name>.agent.md` and
+`~/.agents/skills/<name>/SKILL.md` — so reviewer prompts do not drift between
+hosts.
 
 | Agent | Purpose |
 |-------|---------|
-| `pr-reviewer` | PR review across code, security, design, completeness, fix-commit regression-test presence, and the global non-negotiables gate |
-| `security-reviewer` | Threat modeling, attack surface, auth/authz chains |
-| `spec-impl-reviewer` | Verify implementation satisfies each REQ statement |
-| `test-quality-reviewer` | Verify tests (incl. property-based) are meaningful, not just annotated |
-| `formal-verification-reviewer` | Verify a proof discharges against the live toolchain, no obligation is silently skipped, bounded results don't overclaim, and the specification proven is the correct one |
-| `full-project-reviewer` | Holistic audit across quality, security, reliability, performance |
-| `language-expert-reviewer` | Language-veteran review: type system, UB, ownership, idioms, concurrency, error handling, stdlib, performance, standard compliance, safety — C++/Rust/Python/TS/Go/Java |
-| `business-context-reviewer` | Business context quality gate — problem statement user-focused, JTBD complete, metrics measurable with baselines, compliance explicit, non-goals present, stakeholders mapped |
-| `hld-reviewer` | Pre-human HLD quality gate — validates C4 diagrams, STRIDE threat model, failure modes, capacity planning, ADRs, spec coverage, AWS Well-Architected alignment |
-| `spec-quality-reviewer` | Spec quality gate — falsifiability, TC coverage, TC honesty, error path ownership, consistency, dependency declaration, ISO 29148 requirements-smell lint (individual + set) against SQLite/RFC/DO-178C standards |
-| `plan-reviewer` | Plan quality gate — spec coverage, task granularity, Karpathy anti-patterns, placeholder detection, type consistency, design principles, commit discipline |
-| `portfolio-reviewer` | Portfolio Kanban gate — WSJF computed not gut-ranked, WIP limits respected (Little's Law), depends_on a valid DAG, OKR linkage, pull order respects WSJF + dependencies |
-| `ci-reviewer` | CI/CD pipeline quality gate — stage completeness, fail-fast ordering, coverage gate, mutation-testing gate, security hygiene, artifact immutability, DORA readiness. Platform-agnostic. |
-| `observability-reviewer` | Observability quality gate — OTel logging compliance, golden signal coverage, SLO quality, alert design, runbook completeness, distributed tracing, SLO-to-alert alignment |
-| `deployment-reviewer` | Deployment quality gate — rollback procedure, DB migration safety (expand-contract), smoke test coverage, deployment runbook, release notes, strategy-migration alignment |
-| `integration-test-reviewer` | Integration test quality gate — no mocks at boundary, test isolation, factory pattern, Testcontainers config, spec AC coverage, contract tests, CI wiring |
-| `api-contract-reviewer` | API contract quality gate — completeness, error taxonomy, security, breaking changes, schema quality (money-as-float Critical), REQ coverage, naming conventions |
-| `e2e-reviewer` | E2E test quality gate — critical journey coverage, semantic selectors, no hardcoded waits, test independence, POM, auth fixtures, CI integration |
-| `load-test-reviewer` | Load test quality gate — NFR-aligned thresholds, smoke test, realistic traffic, test type coverage (soak for availability NFRs), CI against staging |
-| `feature-flag-reviewer` | **Sonnet** — Flag gate: naming conventions, registry completeness, CI expired-flag block, safe defaults, cleanup queue |
-| `iac-reviewer` | **Sonnet** — IaC gate: versions pinned, remote state+locking, sensitive vars, env separation, tfsec/checkov scan, no secrets in code |
-| `service-scaffolding-reviewer` | **Sonnet** — Scaffold completeness gate: CI, observability, contract stub, tests, runbook, resource limits (not unbounded), catalog entry with owner, scorecard all present |
-| `database-erd-reviewer` | **Sonnet** — ERD gate: PKs present, FKs valid, crow's foot cardinality, no money-as-float, index strategy, design decisions |
-| `visual-regression-reviewer` | **Sonnet** — VRT gate: screenshots on critical pages, animations off, baselines committed, dynamic content masked, pinned Docker CI |
-| `chaos-reviewer` | **Sonnet** — Chaos + deterministic-simulation test gate: steady state/hypothesis, scenarios match HLD, thresholds allow degradation, abort criteria, CI on staging, seed reproducibility |
-| `incident-response-reviewer` | **Sonnet** — IR docs gate: severity matrix, IC role, 7-section postmortem, MTTD/MTTR, communication templates |
-| `production-readiness-reviewer` | PRR gate — SRE Launch Coordination Checklist seven dimensions; accepts a readiness claim only when evidenced (tested rollback, sourced SLO, verified dependency, exercised runbook), not when plausibly written; flags AI-plausible-but-unverified readiness |
-| `onboarding-reviewer` | Onboarding guide gate — 8 required sections, executable dev setup, C4 diagram, ADRs, contribution path, actionable ops section |
-| `outcome-review-reviewer` | Post-launch outcome gate — every metric measured against a re-runnable source (fabricated = Critical), no premature failure before HEART horizon, decision follows evidence |
-| `dast-reviewer` | **Sonnet** — DAST config gate: ZAP baseline on PRs, API scan on staging, HIGH fails CI, SARIF uploaded, auth configured |
-| `accessibility-reviewer` | **Sonnet** — Accessibility gate: axe-playwright on critical pages, WCAG 2.1/2.2 AA tags, violations fail CI, exclusions documented |
-| `linter-reviewer` | **Sonnet** — Linter gate validator: language detection, correct 2025 tool (Ruff/Biome/golangci-lint/Clippy), zero output, type checker, no new suppressions |
-| `delivery-metrics-reviewer` | **Sonnet** — Delivery-metrics honesty gate: DORA bands match 2024 clusters, no fabricated failure-dependent key, flow efficiency formula-correct or withheld, every key cites its source, no delivery metric sold as a business outcome |
-| `test-scenario-reviewer` | Pre-code test-scenario gate — REQ→TC traceability, honest kills, level fit, MC/DC on Critical-tier logic, determinism, C/C++ and web hazards; use before writing tests or code for a spec |
+| `pr-reviewer` | PR & code review (diff or `TARGET_PATHS`) — technical before->after mechanism shift, 7-dimension direct/contextual/latent hunt with caller-reachability falsifier gate, and GitHub-style per-file inline comments (`blocker->low`) |
+| `security-reviewer` | Adversarial security review (diff or `TARGET_PATHS`) — untrusted inputs & agent/tool boundaries, `principal -> authz -> TOCTOU` chains, resource amplification, crypto/supply-chain, and patch-bypass variant checks (`blocker->low`) |
+| `test-quality-reviewer` | Two-sided test quality & CI-economics gate across unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, simulation/chaos, E2E/visual/a11y, and perf tests |
+| `language-expert-reviewer` | Universal language-semantics & runtime review (any language, diff or `TARGET_PATHS`) — pins exact edition/runtime/flags first, then checks types/representation, lifetimes/drop scope, concurrency/cancellation, UB/platform edges, errors/partial state, and FFI/ABI (`blocker->low`) |
+| `test-scenario-reviewer` | Pre-code test-scenario gate — reviews plain 1-line bullets, notes, or matrices before code exists: rule/transition/bug-fix coverage, realistic coding mistakes caught, cheapest hermetic boundary, MC/DC, determinism, Native/Android-client-RTL/Web hazards, CI bloat cuts, and open behavior questions |
 
 ### Hooks
 
@@ -155,7 +86,6 @@ session is the single Stop beep at the end.
 - Sounds: `assets/sounds/<Event>/default.mp3`, falls back to `assets/sounds/fallback.mp3`
 - Toggle on/off anytime:
   - **Copilot CLI (instant, 0 tokens):** `/sound:toggle` (optional: `on`, `off`, `status`)
-  - **Claude Code / Codex / opencode:** `/sound-toggle` (optional: `on`, `off`, `status`)
   - **Terminal:** `bash scripts/sound-toggle.sh [toggle|on|off|status]`
   - All three flip the shared sentinel `~/.private-ai-harness/beep-disabled` (or override per-shell with `PAH_BEEP_ENABLED=false`)
 
@@ -363,7 +293,7 @@ upstream.
 | Dependency | Why |
 |------------|-----|
 | macOS | scripts assume `zsh`/`bash` |
-| [Node.js](https://nodejs.org/) ≥ 18 (≥ 24.15.0 for Context Mode) | `npm`/`npx` for CodeGraph, Context7, claude-mem, skills, and `context-mode` (which uses built-in `node:sqlite`) |
+| [Node.js](https://nodejs.org/) ≥ 18 (≥ 24.15.0 for Context Mode) | `npm`/`npx` for Context7, claude-mem, skills, and `context-mode` (which uses built-in `node:sqlite`) |
 | [Claude Code](https://claude.ai/code) CLI (`claude`) | plugin install, marketplace registration |
 | [Codex](https://developers.openai.com/codex/) CLI (`codex`) | Codex plugin install and custom-agent dispatch |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli) (`copilot`) | Copilot agent-skill install and global instructions sync |
@@ -379,7 +309,6 @@ Check them periodically with `gh` and sync if they've changed:
 |-------|----------|---------------|
 | `skills/caveman/SKILL.md` | [emilkowalski/skill](https://github.com/emilkowalski/skill) | `gh repo view emilkowalski/skill` |
 | `skills/using-superpowers/SKILL.md` | [obra/superpowers](https://github.com/obra/superpowers) — reviewed against v7.1.0 | `gh api repos/obra/superpowers/tags --jq '.[0].name'` |
-| `skills/karpathy/SKILL.md` | [Karpathy guidelines](https://x.com/karpathy/status/2015883857489522876) | manual review |
 
 ### Install every detected host
 
@@ -390,23 +319,22 @@ bash scripts/install/claude.sh
 This script installs (in order):
 
 1. **RTK** — Rust Token Killer, token-optimized CLI proxy (`rtk init -g`)
-2. **CodeGraph** — AST knowledge graph MCP server (`npm i -g @colbymchenry/codegraph`)
-3. **Context7** — live library docs MCP (`npx ctx7 setup`)
-4. **claude-mem** — persistent memory MCP (`npx claude-mem install`)
-5. **Skills** — `impeccable`, `emilkowalski/skill`, `taste-skill` (`mukul975/Anthropic-Cybersecurity-Skills` is commented out — uncomment in `install/claude.sh` to enable)
-6. **Claude plugins** — `code-review`, `code-simplifier`, `skill-creator`, `claude-md-management`, `security-guidance`
-7. **LSP plugins** — `clangd-lsp`, `gopls-lsp`, `jdtls-lsp`, `kotlin-lsp`, `rust-analyzer-lsp`, `typescript-lsp`
-8. **Understand-Anything** — multimodal analysis plugin (`Lum1104/Understand-Anything`)
-9. **FFmpeg** — `brew install ffmpeg` and `brew install ffmpeg-full`
-10. **This repo for Claude Code** — registers the harness as a local marketplace and installs it at user scope
-11. **This repo for Codex** — registers the same local marketplace, installs the native Codex plugin, generates custom-agent TOML adapters, and synchronizes global Codex guidance
-12. **Global Claude guidance** — caveman (output style, default ultra, plus the skill for mid-session level switching), commit discipline, engineering catalogue pointer (re-running removes the pre-6.0 workflow import), Karpathy, and research-hygiene blocks
-13. **commit-msg hook** — symlinks `scripts/commit-msg.sh` into `.git/hooks/commit-msg`
-14. **Android team skills** — Kotlin/Compose/KMP pack (chrisbanes, skydoves testing + performance, rcosteira79, new-silvermoon, aldefy, hamen, Meet-Miyani, Drjacky, ceorkm, baoyu); overlapping on purpose — the `android-advisor` overlay resolves which wins per sub-task
-15. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
-16. **Ponytail** — `DietrichGebert/ponytail`, the YAGNI/lazy-dev ladder plugin (stdlib/native/existing-dependency before new code)
-17. **HUD status line** — points `statusLine` in `~/.claude/settings.json` at the harness HUD (see [HUD status line](#hud-status-line)) unless you have another custom one, and removes session-optimizer's `statusline` plugin it supersedes
-18. **Context Mode** — [`mksglu/context-mode`](https://github.com/mksglu/context-mode), local sandboxed tool-output compression (MCP, hooks, `/ctx-*` skills; requires Node.js ≥ 24.15.0) via Claude Code's plugin marketplace (and Codex's plugin + hook trust in step 11)
+2. **Context7** — live library docs MCP (`npx ctx7 setup`)
+3. **claude-mem** — persistent memory MCP (`npx claude-mem install`)
+4. **Skills** — `impeccable`, `emilkowalski/skill`, `taste-skill` (`mukul975/Anthropic-Cybersecurity-Skills` is commented out — uncomment in `install/claude.sh` to enable)
+5. **Claude plugins** — `code-review`, `code-simplifier`, `skill-creator`, `claude-md-management`, `security-guidance`
+6. **LSP plugins** — `clangd-lsp`, `gopls-lsp`, `jdtls-lsp`, `kotlin-lsp`, `rust-analyzer-lsp`, `typescript-lsp`
+7. **Understand-Anything** — multimodal analysis plugin (`Lum1104/Understand-Anything`)
+8. **FFmpeg** — `brew install ffmpeg` and `brew install ffmpeg-full`
+9. **This repo for Claude Code** — registers the harness as a local marketplace and installs it at user scope
+10. **This repo for Codex** — registers the same local marketplace, installs the native Codex plugin, generates custom-agent TOML adapters, and synchronizes global Codex guidance
+11. **Global Claude guidance** — installs the Caveman default output style (`ultra`) and writes one `<!-- private-ai-harness:start/end -->` block into `~/.claude/CLAUDE.md` via `scripts/install/global_rules.py --sync-claude` (engineering catalogue pointer, Caveman mid-session skill, commit discipline, and every `ALWAYS_ON` rule as a live `@`-import, stripping retired unfenced/CodeGraph/Karpathy blocks)
+12. **commit-msg hook** — symlinks `scripts/commit-msg.sh` into `.git/hooks/commit-msg`
+13. **Android team skills** — Kotlin/Compose/KMP pack (chrisbanes, skydoves testing + performance, rcosteira79, new-silvermoon, aldefy, hamen, Meet-Miyani, Drjacky, ceorkm, baoyu); overlapping on purpose — the `android-advisor` overlay resolves which wins per sub-task
+14. **Cost-visibility plugins** — `context-guard` (context budget enforcement, subagent spend tracking) and `claude-context-optimizer` (`/cco*` dashboard, ROI reports, CLAUDE.md bloat audit)
+15. **Ponytail** — `DietrichGebert/ponytail`, the YAGNI/lazy-dev ladder plugin (stdlib/native/existing-dependency before new code)
+16. **HUD status line** — points `statusLine` in `~/.claude/settings.json` at the harness HUD (see [HUD status line](#hud-status-line)) unless you have another custom one, and removes session-optimizer's `statusline` plugin it supersedes
+17. **Context Mode** — [`mksglu/context-mode`](https://github.com/mksglu/context-mode), local sandboxed tool-output compression (MCP, hooks, `/ctx-*` skills; requires Node.js ≥ 24.15.0) via Claude Code's plugin marketplace (and Codex's plugin + hook trust in step 10)
 
 Host-specific steps are skipped when their CLI is not installed. GitHub
 Copilot is not chained into this script — run `bash scripts/install/copilot.sh`
@@ -507,7 +435,7 @@ verified against the actual CLIs rather than assumed:
 - **Ponytail** — Copilot CLI has the same plugin-marketplace mechanism as Claude/Codex (`copilot plugin marketplace add`/`copilot plugin install`), so `DietrichGebert/ponytail` installs the same way
 - **Context Mode** — [`mksglu/context-mode`](https://github.com/mksglu/context-mode) via `npm install -g context-mode` and `context-mode setup --yes --agents copilot-cli` (registers the MCP server, writes `$COPILOT_HOME/hooks/context-mode.json`, and installs `/ctx-doctor`, `/ctx-stats`, `/ctx-upgrade` skills; requires Node.js ≥ 24.15.0)
 - **HUD status line** — points `statusLine` in `~/.copilot/settings.json` at the harness [HUD](#hud-status-line), then removes `griches/copilot-hud`. While any Copilot CLI process runs it only disables that plugin (deleting it would break open sessions' hooks); re-run with no session open to remove it.
-- **Always-on rules** — the global instructions block embeds `skills/research-hygiene/SKILL.md` (rendered by `scripts/install/global_rules.py`); Codex and opencode embed the same text in their `AGENTS.md` blocks. Edit the skill, then rerun the installers.
+- **Always-on rules** — the global instructions block embeds `skills/partner-stance/SKILL.md`, `skills/first-principles/SKILL.md`, `skills/divide-and-conquer/SKILL.md`, and `skills/research-hygiene/SKILL.md` (rendered by `scripts/install/global_rules.py`); Codex and opencode embed the same text in their `AGENTS.md` blocks. Edit the skills, then rerun the installers.
 - **Autopilot default** — sets `defaultMode` to `autopilot` in `~/.copilot/settings.json` (or `$COPILOT_HOME/settings.json`), preserving all other user settings. New interactive sessions start in autopilot; resumed and non-interactive sessions retain their own modes.
 - **Cleanup from older installs** — removes the senior-dialogue consent hooks from `~/.copilot/hooks/private-ai-harness.json` and links in `~/.copilot/skills/` that point at deleted harness skills.
 - **Cache keepalive extension** — nothing to install: the plugin ships `extensions/private-ai-harness-keepalive/`, which Copilot loads live with the plugin (see [Copilot cache keepalive](#copilot-cache-keepalive)).

@@ -59,9 +59,9 @@ A domain overlay skill (`<domain>-advisor`) is valid only if it states all four:
    fact-checker-only / measurement-vs-authoring). No row without a reason.
 3. **Stage mapping** — which skill fires at which stage of the work
    (comprehension, design, TDD-GREEN, TDD-test, verify).
-4. **Pre-review audit gate** — the domain-specific self-audit that runs at
-   `verification-before-completion`, before any human/agent review, so smells are
-   caught before a reviewer sees them.
+4. **Pre-review audit gate** — the domain-specific self-audit that runs before
+   committing or requesting any human/agent review, so smells are caught before a
+   reviewer sees them.
 
 ## Adding a new domain overlay
 

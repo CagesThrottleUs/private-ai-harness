@@ -392,11 +392,13 @@ INJECTED_GATE_JS = r"""
       for (var gi = 0; gi < grid.length; gi++) filled += grid[gi];
       var verticalReachPct = Math.round(Math.max(0, Math.min(1, (maxBottom - bodyTop) / bodyH)) * 100);
       var canvasFillPct = Math.round((filled / (cols * rows)) * 100);
+      var intentionalSparse = slide.hasAttribute("data-intentionally-sparse");
       stats.slideFill.push({
         slide: idx + 1,
         verticalReachPct: verticalReachPct,
         canvasFillPct: canvasFillPct,
-        sparse: idx > 0 && (verticalReachPct < 60 || canvasFillPct < 28)
+        intentionallySparse: intentionalSparse,
+        sparse: idx > 0 && !intentionalSparse && (verticalReachPct < 60 || canvasFillPct < 28)
       });
     });
 
@@ -562,7 +564,7 @@ INJECTED_GATE_JS = r"""
               }
             }
 
-            textBoxes.push({ text: snippet, box: tt });
+            textBoxes.push({ el: el, text: snippet, box: tt, containerRect: container ? container.el : null, parent: el.parentElement });
           } catch (e) {}
         }
       });
@@ -582,6 +584,198 @@ INJECTED_GATE_JS = r"""
           }
         }
       }
+
+      // Check SVG connector strokes (<line>, <polyline>, stroke-only <path>) piercing <text> labels
+      var connectors = Array.prototype.slice.call(svg.querySelectorAll("line, polyline, path"));
+      var svgScreenCtm = svg.getScreenCTM();
+      connectors.forEach(function (conn, connIdx) {
+        if (!isVisible(conn) || !svgScreenCtm) return;
+        if (conn.closest && conn.closest("defs, marker, clipPath, symbol, mask, pattern")) return;
+        var ccs = getComputedStyle(conn);
+        var stroke = ccs.stroke || "";
+        var sw = parseFloat(ccs.strokeWidth) || 0;
+        if (!stroke || stroke === "none" || stroke === "transparent" || stroke === "rgba(0, 0, 0, 0)" || sw <= 0) return;
+        if (conn.localName === "path") {
+          var fill = ccs.fill || "";
+          var hasFill = fill && fill !== "none" && fill !== "transparent" && fill !== "rgba(0, 0, 0, 0)";
+          if (hasFill) return;
+        }
+        if (typeof conn.getTotalLength !== "function" || typeof conn.getPointAtLength !== "function") return;
+        var totalLen = 0;
+        try { totalLen = conn.getTotalLength(); } catch (e) { return; }
+        var trim = Math.min(10, totalLen * 0.14);
+        if (totalLen <= trim * 2 + 4) return;
+        var connCtm = conn.getScreenCTM();
+        if (!connCtm) return;
+        var m = svgScreenCtm.inverse().multiply(connCtm);
+        var step = Math.max(2, Math.min(5, (totalLen - 2 * trim) / 36));
+        var hitLabels = new Set();
+        for (var d = trim; d <= totalLen - trim; d += step) {
+          var pt;
+          try { pt = conn.getPointAtLength(d); } catch (e) { break; }
+          var tx = m.a * pt.x + m.c * pt.y + m.e;
+          var ty = m.b * pt.x + m.d * pt.y + m.f;
+          for (var ti = 0; ti < textBoxes.length; ti++) {
+            var tb = textBoxes[ti];
+            if (hitLabels.has(ti)) continue;
+            if (tb.parent !== svg && conn.parentElement === tb.parent && totalLen <= tb.box.width * 1.25) continue;
+            if (tx > tb.box.x + 2.0 && tx < tb.box.right - 2.0 && ty > tb.box.y + 1.5 && ty < tb.box.bottom - 1.5) {
+              hitLabels.add(ti);
+              violations.push({
+                gate: "svg-connector-collision",
+                target: describeEl(svg) + " > " + conn.localName + "#" + (connIdx + 1),
+                message: 'SVG <' + conn.localName + '> connector cuts across <text> "' + tb.text + '"; route connectors cleanly around labels.'
+              });
+            }
+          }
+        }
+      });
+    });
+
+    // (f) WCAG luminance contrast gate on visible HTML text & SVG <text>
+    function parseRgba(str) {
+      if (!str || str === "none" || str === "transparent" || str.indexOf("url(") === 0) return null;
+      var m = str.match(/rgba?\(\s*([0-9.]+)[,\s]+([0-9.]+)[,\s]+([0-9.]+)(?:[,/\s]+([0-9.]+))?\s*\)/i);
+      if (!m) return null;
+      return [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]), m[4] !== undefined ? parseFloat(m[4]) : 1.0];
+    }
+
+    function blendOver(fg, bg) {
+      var a = Math.max(0, Math.min(1, fg[3]));
+      return [
+        fg[0] * a + bg[0] * (1 - a),
+        fg[1] * a + bg[1] * (1 - a),
+        fg[2] * a + bg[2] * (1 - a)
+      ];
+    }
+
+    function relLum(rgb) {
+      function chan(v) {
+        var s = v / 255.0;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      }
+      return 0.2126 * chan(rgb[0]) + 0.7152 * chan(rgb[1]) + 0.0722 * chan(rgb[2]);
+    }
+
+    function contrastRatio(rgb1, rgb2) {
+      var l1 = relLum(rgb1), l2 = relLum(rgb2);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+
+    function resolveHtmlBg(el) {
+      var chain = [];
+      var cur = el;
+      while (cur && cur.nodeType === 1) {
+        var cs = getComputedStyle(cur);
+        if (cs.backgroundImage && cs.backgroundImage !== "none") return null;
+        var bg = parseRgba(cs.backgroundColor);
+        var op = parseFloat(cs.opacity);
+        if (!isNaN(op) && op < 1 && bg) bg[3] *= op;
+        if (bg && bg[3] > 0) chain.push(bg);
+        cur = cur.parentElement;
+      }
+      var acc = [255, 255, 255];
+      for (var i = chain.length - 1; i >= 0; i--) {
+        acc = blendOver(chain[i], acc);
+      }
+      return acc;
+    }
+
+    function effectiveOpacity(el) {
+      var op = 1.0, cur = el;
+      while (cur && cur.nodeType === 1) {
+        var v = parseFloat(getComputedStyle(cur).opacity);
+        if (!isNaN(v)) op *= v;
+        cur = cur.parentElement;
+      }
+      return op;
+    }
+
+    var allDomEls = Array.prototype.slice.call(document.body.querySelectorAll("*"));
+    allDomEls.forEach(function (el) {
+      if (!isVisible(el)) return;
+      if (el.closest && el.closest("[data-decorative], [aria-hidden='true']")) return;
+      if (el.namespaceURI === "http://www.w3.org/2000/svg") return;
+      var directText = "";
+      for (var n = el.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3 && n.nodeValue) directText += n.nodeValue;
+      }
+      directText = directText.trim();
+      if (!directText) return;
+      var bg = resolveHtmlBg(el);
+      if (!bg) return;
+      var cs = getComputedStyle(el);
+      var fg = parseRgba(cs.color);
+      if (!fg) return;
+      fg[3] *= effectiveOpacity(el);
+      var fgRgb = blendOver(fg, bg);
+      var fs = parseFloat(cs.fontSize) || 14;
+      var fw = parseInt(cs.fontWeight, 10) || 400;
+      var isLarge = fs >= 24 || (fs >= 18.5 && fw >= 600);
+      var minRatio = isLarge ? 3.0 : 4.5;
+      var ratio = contrastRatio(fgRgb, bg);
+      if (ratio + 0.05 < minRatio) {
+        violations.push({
+          gate: "contrast",
+          target: describeEl(el),
+          message: 'Low text contrast ' + ratio.toFixed(2) + ':1 (< ' + minRatio.toFixed(1) + ':1) on "' + directText.slice(0, 36) + '".'
+        });
+      }
+    });
+
+    svgs.forEach(function (svg) {
+      if (!isVisible(svg)) return;
+      var svgBaseBg = resolveHtmlBg(svg);
+      if (!svgBaseBg) return;
+      var svgTexts = Array.prototype.slice.call(svg.querySelectorAll("text"));
+      var svgRects = Array.prototype.slice.call(svg.querySelectorAll("rect"));
+      svgTexts.forEach(function (tEl) {
+        if (!isVisible(tEl)) return;
+        if (tEl.closest && tEl.closest("[data-decorative], [aria-hidden='true']")) return;
+        var txt = (tEl.textContent || "").trim();
+        if (!txt) return;
+        var tcs = getComputedStyle(tEl);
+        var fg = parseRgba(tcs.fill);
+        if (!fg) return;
+        var fop = parseFloat(tcs.fillOpacity);
+        if (!isNaN(fop)) fg[3] *= fop;
+        fg[3] *= effectiveOpacity(tEl);
+        var bg = svgBaseBg.slice();
+        try {
+          var tb = toSvgCoords(svg, tEl, tEl.getBBox());
+          var cx = tb.x + tb.width / 2, cy = tb.y + tb.height / 2;
+          var bestArea = Infinity, bestFill = null;
+          svgRects.forEach(function (rEl) {
+            if (!isVisible(rEl)) return;
+            var rb = toSvgCoords(svg, rEl, rEl.getBBox());
+            if (cx >= rb.x - 2 && cx <= rb.right + 2 && cy >= rb.y - 2 && cy <= rb.bottom + 2) {
+              var rcs = getComputedStyle(rEl);
+              var rf = parseRgba(rcs.fill);
+              if (rf && rf[3] > 0) {
+                var rop = parseFloat(rcs.fillOpacity);
+                if (!isNaN(rop)) rf[3] *= rop;
+                rf[3] *= effectiveOpacity(rEl);
+                var area = rb.width * rb.height;
+                if (area < bestArea) { bestArea = area; bestFill = rf; }
+              }
+            }
+          });
+          if (bestFill) bg = blendOver(bestFill, bg);
+        } catch (e) {}
+        var fgRgb = blendOver(fg, bg);
+        var fs = parseFloat(tcs.fontSize) || 13;
+        var fw = parseInt(tcs.fontWeight, 10) || 400;
+        var isLarge = fs >= 24 || (fs >= 18.5 && fw >= 600);
+        var minRatio = isLarge ? 3.0 : 4.5;
+        var ratio = contrastRatio(fgRgb, bg);
+        if (ratio + 0.05 < minRatio) {
+          violations.push({
+            gate: "contrast",
+            target: describeEl(svg) + ' > text "' + txt.slice(0, 36) + '"',
+            message: "Low SVG text contrast " + ratio.toFixed(2) + ":1 (< " + minRatio.toFixed(1) + ":1)."
+          });
+        }
+      });
     });
 
     // (e) Live DOM presentation geometry & broken-image checks
@@ -723,7 +917,11 @@ footer { position: absolute; left: 48px; right: 48px; bottom: 16px; height: 24px
 </section>
 <section class="slide">
   <div class="tiny">Sparse slide</div>
-  <footer>Selftest 2 / 2</footer>
+  <footer>Selftest 2 / 3</footer>
+</section>
+<section class="slide" data-intentionally-sparse>
+  <div class="tiny">Intentional section divider</div>
+  <footer>Selftest 3 / 3</footer>
 </section>
 </body></html>
 """
@@ -732,17 +930,21 @@ footer { position: absolute; left: 48px; right: 48px; bottom: 16px; height: 24px
 <html><head><meta charset="utf-8"><style>
 @page { size: 13.333in 7.5in; margin: 0; }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; }
-.slide { width: 13.333in; height: 7.5in; padding: 24px; position: relative; }
-.panel { width: 120px; height: 30px; overflow: hidden; border: 1px solid #ccc; }
-.tall { height: 700px; background: #eee; }
-.slide-foot { position: absolute; left: 24px; right: 24px; bottom: 12px; height: 24px; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #FFFFFF; }
+.slide { width: 13.333in; height: 7.5in; padding: 24px; position: relative; background: #FFFFFF; }
+.panel { width: 120px; height: 30px; overflow: hidden; border: 1px solid #ccc; background: #FFFFFF; }
+.low-contrast { color: #CBD5E1; background: #FFFFFF; font-size: 13px; }
+.tall { height: 700px; background: #eee; color: #111; }
+.slide-foot { position: absolute; left: 24px; right: 24px; bottom: 12px; height: 24px; color: #111; }
 </style></head><body>
 <section class="slide">
   <div class="panel">This text is intentionally far too long to fit inside a 120x30 panel without overflowing.</div>
-  <svg viewBox="0 0 200 80" width="200" height="80">
-    <rect x="10" y="10" width="60" height="30" fill="#FFF" stroke="#ccc"/>
-    <text x="15" y="30" font-size="16">Overflowing SVG label text past rect and viewBox</text>
+  <p class="low-contrast">Unreadable pale caption text</p>
+  <svg viewBox="0 0 260 100" width="260" height="100">
+    <rect x="10" y="10" width="60" height="30" fill="#FFF" stroke="#333"/>
+    <text x="15" y="30" font-size="16" fill="#111">Overflowing SVG label text past rect and viewBox</text>
+    <text x="120" y="75" font-size="14" fill="#111">Pierced target label</text>
+    <line x1="90" y1="71" x2="245" y2="71" stroke="#111" stroke-width="2"/>
     <code>bad-html-inside-svg</code>
   </svg>
   <div class="tall">Hits footer</div>
@@ -784,14 +986,15 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #FAF9F5; }
         good_res = verify_html(good_path)
         assert good_res["passed"], f"Expected clean doc to PASS, got: {good_res}"
         fills = good_res["stats"].get("slideFill", [])
-        assert len(fills) == 2, f"Expected 2 slideFill entries, got: {fills}"
+        assert len(fills) == 3, f"Expected 3 slideFill entries, got: {fills}"
         assert not fills[0]["sparse"], f"Expected slide#1 not sparse, got: {fills[0]}"
         assert fills[1]["sparse"], f"Expected sparse slide#2 to be flagged, got: {fills[1]}"
+        assert not fills[2]["sparse"] and fills[2]["intentionallySparse"], f"Expected data-intentionally-sparse slide#3 not flagged, got: {fills[2]}"
 
         bad_res = verify_html(bad_path)
         assert not bad_res["passed"], "Expected broken doc to FAIL"
         gates_hit = {v["gate"] for v in bad_res["violations"]}
-        for expected_gate in ("svg-html", "slide-footer", "overflow", "svg-bbox"):
+        for expected_gate in ("svg-html", "slide-footer", "overflow", "svg-bbox", "svg-connector-collision", "contrast"):
             assert expected_gate in gates_hit, f"Missing expected gate {expected_gate!r}; hit={gates_hit}; all={bad_res['violations']}"
 
         a4_res = verify_html(a4_path)
@@ -805,7 +1008,7 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #FAF9F5; }
         sc_msgs = [v["message"] for v in unclosed_res["violations"] if v["gate"] == "self-contained"]
         assert len(sc_msgs) >= 2, f"Expected >=2 self-contained violations (external link + TBD); got {unclosed_res['violations']}"
 
-    print("verify-layout selftest PASS (clean 16:9 + density telemetry passed; broken doc hit svg-html/slide-footer/overflow/svg-bbox; portrait A4 blocked by default; external deps + TBD blocked)")
+    print("verify-layout selftest PASS (clean 16:9 + density/intentional-sparse passed; broken doc hit svg-html/slide-footer/overflow/svg-bbox/svg-connector-collision/contrast; portrait A4 + external deps + TBD blocked)")
     return 0
 
 

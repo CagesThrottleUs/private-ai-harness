@@ -57,8 +57,8 @@ BRANCH=$(git branch --show-current)
 - `GIT_DIR != GIT_COMMON` → already in a linked worktree (skip creation)
 - `BRANCH` empty → detached HEAD (cannot branch/push/PR from sandbox)
 
-See `using-git-worktrees` Step 0 and `finishing-a-development-branch`
-Step 2 for how each skill uses these signals.
+See `git-worktrees` for how sibling worktree setup, sync, and cleanup use
+these signals.
 
 In Codex App, a manual `git worktree add` leaves the App task bound to
 the parent checkout: its diff view, branch, and PR controls keep
