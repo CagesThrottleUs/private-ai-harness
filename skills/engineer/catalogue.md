@@ -88,8 +88,7 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 
 | Tool | Use when | You get |
 |---|---|---|
-| `commit-discipline` | Writing a commit message | A Conventional Commit with a WHY body |
-| `pr-creator` | Opening a pull request | A drafted and opened PR |
+| `commit-discipline` | Writing a commit message or PR title/description | A Conventional Commit or PR description with a WHY body (respecting repo PR templates) |
 
 ### Meta
 

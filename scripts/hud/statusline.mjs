@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // private-ai-harness HUD — host-neutral status line.
-// @spec_id SPEC-3 @req_id REQ-002 REQ-003 REQ-005 REQ-006 REQ-007 REQ-009
 //
 // Set as the host's status-line command; the host pipes session JSON on stdin:
 //   Copilot CLI  settings.json  "statusLine": {"type": "command", "command": "node <repo>/scripts/hud/statusline.mjs"}
@@ -485,7 +484,6 @@ function preview() {
 
 // ── Selftest ──────────────────────────────────────────────────────────────────
 
-// @spec_id SPEC-3 @validates_req REQ-002 REQ-003 REQ-004 REQ-005 REQ-006 REQ-007 REQ-009
 function selftest() {
   const failures = [];
   let total = 0;

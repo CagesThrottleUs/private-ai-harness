@@ -1,15 +1,15 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "private-ai-harness",
-  "description": "Personal AI harness with Karpathy guidelines, commit discipline, parallel agent patterns, TDD, debugging, and code review skills",
+  "description": "Lean first-principles AI engineering harness: partner-stance, divide-and-conquer, research-hygiene, unified TDD, dynamic debugging, PR review, sibling worktrees, and 16:9 visual PDF artifacts",
   "owner": {
     "name": "CagesThrottleUs"
   },
   "plugins": [
     {
       "name": "private-ai-harness",
-      "description": "Personal AI harness: Karpathy guidelines, commit discipline, parallel agents, TDD, debugging, code review workflows, caveman mode",
-      "version": "8.6.3",
+      "description": "Lean first-principles AI engineering harness: partner-stance, divide-and-conquer, research-hygiene, unified TDD, dynamic debugging, PR review, sibling worktrees, and 16:9 visual PDF artifacts",
+      "version": "9.0.0",
       "source": "./",
       "category": "productivity"
     }

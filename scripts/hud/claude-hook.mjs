@@ -12,7 +12,6 @@
 // Only Claude-shaped payloads (snake_case session_id + hook_event_name) are
 // handled: Copilot CLI also reads plugin hooks but sends camelCase payloads,
 // and its extension already records its agents.
-// @spec_id SPEC-3 @req_id REQ-006
 // Selftest: node claude-hook.mjs --selftest
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,7 +70,6 @@ function reconcile(sid, tasks, now, dir) {
   }
 }
 
-// @spec_id SPEC-3 @validates_req REQ-006
 function selftest() {
   const failures = [];
   let total = 0;

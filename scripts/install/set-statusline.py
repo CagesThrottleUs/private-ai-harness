@@ -11,8 +11,6 @@ Code's own ~/.claude/statusline-command.sh, is kept unless --force is given.
 
 Exit codes: 0 set or already set; 3 kept a custom statusLine (so installers
 know not to retire the old HUD); 1 error.
-
-@spec_id SPEC-3 @req_id REQ-008
 """
 
 import argparse

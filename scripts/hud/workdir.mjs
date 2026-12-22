@@ -2,7 +2,6 @@
 // the agent may create a git worktree and work there, so the shell's own cwd
 // keeps showing the starting branch. This reads the working directory off each
 // tool call and resolves it to the git worktree that contains it.
-// @spec_id SPEC-3 @req_id REQ-005
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";

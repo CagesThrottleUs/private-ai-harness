@@ -1,7 +1,7 @@
 {
   "name": "private-ai-harness",
-  "description": "Personal AI harness: Karpathy guidelines, commit discipline, parallel agent patterns, TDD, debugging, code review workflows, and caveman mode",
-  "version": "8.6.3",
+  "description": "Lean first-principles AI engineering harness: partner-stance, divide-and-conquer, research-hygiene, unified TDD, dynamic debugging, PR review, sibling worktrees, and 16:9 visual PDF artifacts",
+  "version": "9.0.0",
   "author": {
     "name": "CagesThrottleUs"
   },

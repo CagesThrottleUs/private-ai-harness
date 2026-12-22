@@ -30,14 +30,13 @@ from `/skills`; installed plugin UIs may show the `private-ai-harness:` prefix.
 |-------|---------|---------|
 | `android-advisor` | `/android-advisor` | First `domain-overlay` instance — routes overlapping installed Android/Kotlin/Compose/KMP global skills to a single winner per sub-task with a stated tie-break reason; `/engineer` consults it first on Android work |
 | `caveman` | `/caveman` | 75% token reduction, full technical accuracy |
-| `commit-discipline` | `/commit-discipline` | Conventional Commits + micro-commit rules |
+| `commit-discipline` | `/commit-discipline` | Conventional Commits + WHY-focused PR titles/bodies + micro-commit rules |
 | `domain-overlay` | `/domain-overlay` | Pattern for a precedence+ordering layer over overlapping externally-installed global skills in one tech domain; `/engineer` consults the matching `<domain>-advisor` first |
 | `emil-design-eng` | `/emil-design-eng` | UI polish, component design, animation decisions, and invisible details |
 | `partner-stance` | always on | Candid & warm partner stance: no praise openers, holds ground under pushback unless evidence changes, blind subagent escape hatch on long-thread drift, and natural human warmth on frustration/excitement without softening the technical bar; embedded in every host's global guidance |
 | `first-principles` | always on | Plain-English + technically precise Feynman understanding & comprehension rules: inspect reality via available structural/doc tools before `grep` fallback, expose silent assumptions + what breaks each first on changes, and explain via one concrete trace (`file:line` + blast radius) with progressive depth; embedded in every host's global guidance |
 | `divide-and-conquer` | always on | Stepwise design & build protocol referencing `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea` (measurable `stimulus -> response` trade-offs + riskiest-assumption probe) `-> 2. Smallest Parts` (deep information-hiding boundaries + cross-part contracts) `-> 3. Edge Cases` (trust boundaries, failure modes, races) `-> 4. Full Draft` (+ blind builder check when needed) `-> wait for "apply"`; embedded in every host's global guidance |
 | `research-hygiene` | always on | Anti-search-smuggling rules: no guessed values in search queries, sample before concluding, report every query; embedded in every host's global guidance |
-| `pr-creator` | `/pr-creator` | Draft and open PRs with compliant messages |
 | `pr-review` | `/pr-review` | Unified PR review (giving & receiving) — subagent-backed technical explanation first, falsifier-gated GitHub-style per-file comments (`criticality · dimension · Impact · Ask`), and mental-model-first batched comment resolution (`1 push` per round) |
 | `review-severity` | reference only | Shared 5-level severity scale (`blocker -> critical -> high -> med -> low`), gate consequences, and subagent-proposal vs. main-skill re-grading authority across every review |
 | `refactoring` | `/refactoring` | Behavior-preserving restructure with test guard at every micro-commit |

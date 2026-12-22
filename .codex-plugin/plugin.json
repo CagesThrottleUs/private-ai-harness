@@ -1,7 +1,7 @@
 {
   "name": "private-ai-harness",
-  "version": "8.6.3",
-  "description": "Personal AI engineering harness with structured planning, implementation, testing, debugging, review, and delivery workflows",
+  "version": "9.0.0",
+  "description": "Lean first-principles AI engineering harness: partner-stance, divide-and-conquer, research-hygiene, unified TDD, dynamic debugging, PR review, sibling worktrees, and 16:9 visual PDF artifacts",
   "author": {
     "name": "CagesThrottleUs"
   },
@@ -16,7 +16,7 @@
   "interface": {
     "displayName": "Private AI Harness",
     "shortDescription": "Opinionated engineering workflows and reviewers",
-    "longDescription": "A full software-delivery harness for scoping, planning, TDD, debugging, specialized review, verification, and branch completion.",
+    "longDescription": "A lean first-principles engineering harness for human-led design, TDD, dynamic debugging, specialist code review, sibling worktrees, and 16:9 visual PDF artifacts.",
     "developerName": "CagesThrottleUs",
     "category": "Productivity",
     "capabilities": [
@@ -25,8 +25,8 @@
       "Custom agents"
     ],
     "defaultPrompt": [
-      "Route this engineering task through the harness.",
-      "Review this change against its specification.",
+      "Pick the right harness tools for this task.",
+      "Review this PR and explain the mechanism shift first.",
       "Debug this issue systematically."
     ],
     "brandColor": "#111827"

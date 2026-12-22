@@ -92,9 +92,9 @@ Never batch: extract method + rename class + move file in a single commit. Each 
 | Collapse nesting | Invert condition + early return to flatten arrow |
 | Remove dead code | Delete unreachable branch or unused symbol |
 
-## Step 5 — karpathy lens before each commit
+## Step 5 — Minimal-complexity check before each commit
 
-Before committing each move, apply the lens:
+Before committing each move, verify:
 
 - Is this the minimum change that removes the smell? (no over-engineering)
 - Did I change any behavior, even accidentally? (run tests, check diff)
@@ -120,19 +120,5 @@ All tests pass and the repo's configured lint/typecheck passes (`exit 0`). Then 
 - Commit message describing new behavior → that's a feature, not a refactoring; stop
 - Session growing beyond one named smell → scope creep, stop and start a separate refactoring
 - "I'll just fix this bug while I'm here" → no; separate commit, separate change
-- Renaming something without updating all callers → `codegraph_impact` first
+- Renaming something without updating all callers → trace every reference across the codebase first
 - Skipping the test baseline → this is the whole safety net; skipping it makes it rewriting
----
-
-## Completion Report
-
-When this skill's work is done, report to the user in chat — do not let a commit
-message be the only trace of what happened:
-
-- **Produced:** what was created or changed (artifact type + exact path).
-- **Verdict:** the reviewer's PASS / NEEDS WORK / BLOCKED result, if a gate ran.
-- **Coverage:** which spec REQ / NFR this satisfies, where applicable.
-- **Next:** the next step in the flow, or "ready for review / merge".
-
-One line per item is enough. The point is that the user sees what shipped and
-its verdict without having to read the diff.
