@@ -21,9 +21,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -440,6 +442,7 @@ class CommentItem:
     nearby_text: str
     rect: list[float]
     quad_count: int
+    warning: str = ""
     in_reply_to: int | None = None
     replies: list[dict[str, Any]] = field(default_factory=list)
 
@@ -462,9 +465,42 @@ class CommentItem:
             d["state"] = self.state
         if self.quad_count:
             d["quad_count"] = self.quad_count
+        if self.warning:
+            d["warning"] = self.warning
         if self.replies:
             d["replies"] = self.replies
         return d
+
+
+def _strip_rich_text(rc_val: Any) -> str:
+    if not rc_val:
+        return ""
+    raw = str(rc_val)
+    no_tags = re.sub(r"<[^>]+>", " ", raw)
+    return " ".join(html.unescape(no_tags).split())
+
+
+def _extract_note_contents(obj: Any) -> str:
+    """Resolve comment text across /Contents, rich-text /RC, and linked /Popup."""
+    direct = str(obj.get("/Contents", "") or "").strip()
+    if direct:
+        return direct
+    rc = _strip_rich_text(obj.get("/RC"))
+    if rc:
+        return rc
+    popup_ref = obj.get("/Popup")
+    if popup_ref is not None:
+        try:
+            popup = popup_ref.get_object() if hasattr(popup_ref, "get_object") else popup_ref
+            pop_text = str(popup.get("/Contents", "") or "").strip()
+            if pop_text:
+                return pop_text
+            pop_rc = _strip_rich_text(popup.get("/RC"))
+            if pop_rc:
+                return pop_rc
+        except Exception:
+            pass
+    return ""
 
 
 def extract_comments(pdf_path: str | Path) -> list[dict[str, Any]]:
@@ -497,6 +533,11 @@ def extract_comments(pdf_path: str | Path) -> list[dict[str, Any]]:
             continue
 
         chars = extract_page_char_boxes(page)
+        page_warning = (
+            "Page has 0 extractable text glyphs (PDF may be rasterized or outlined; inspect page visually)."
+            if not chars
+            else ""
+        )
 
         for obj_id, obj, subtype in parsed_annots:
             rects, quad_count = _rects_from_annotation(obj)
@@ -530,11 +571,12 @@ def extract_comments(pdf_path: str | Path) -> list[dict[str, Any]]:
                 subject=str(obj.get("/Subj", "") or ""),
                 modified=str(obj.get("/M", "") or ""),
                 state=str(obj.get("/State", "") or ""),
-                contents=str(obj.get("/Contents", "") or "").strip(),
+                contents=_extract_note_contents(obj),
                 highlighted_text=highlighted,
                 nearby_text=nearby,
                 rect=rect_list,
                 quad_count=quad_count,
+                warning=page_warning,
                 in_reply_to=irt_id,
             )
             all_items.append(item)
@@ -583,6 +625,8 @@ def format_markdown(pdf_path: str | Path, comments: list[dict[str, Any]]) -> str
             lines.append(f"- **Highlighted text:** \"{c['highlighted_text']}\"")
         elif c.get("nearby_text"):
             lines.append(f"- **Nearby text (pin):** \"{c['nearby_text']}\"")
+        if c.get("warning"):
+            lines.append(f"- **Warning:** {c['warning']}")
         if c.get("contents"):
             lines.append(f"- **Comment:** {c['contents']}")
         else:
@@ -682,7 +726,15 @@ def run_selftest() -> int:
     )
     reply_ref = writer._add_object(reply)
 
-    # Sticky note pinned near Run 3 (PDF y ~ 405)
+    # Sticky note pinned near Run 3 (PDF y ~ 405), storing text in /Popup + /RC fallback
+    popup_dict = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Popup"),
+            NameObject("/Contents"): TextStringObject("Clarify fallback timeout."),
+        }
+    )
+    popup_ref = writer._add_object(popup_dict)
     note = DictionaryObject(
         {
             NameObject("/Type"): NameObject("/Annot"),
@@ -691,12 +743,40 @@ def run_selftest() -> int:
                 [FloatObject(50), FloatObject(400), FloatObject(68), FloatObject(418)]
             ),
             NameObject("/T"): TextStringObject("Reviewer"),
-            NameObject("/Contents"): TextStringObject("Clarify fallback timeout."),
+            NameObject("/Popup"): popup_ref,
         }
     )
     note_ref = writer._add_object(note)
 
-    page[NameObject("/Annots")] = ArrayObject([hl_ref, reply_ref, note_ref])
+    # FreeText annotation storing rich text only in /RC
+    rc_annot = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/FreeText"),
+            NameObject("/Rect"): ArrayObject(
+                [FloatObject(70), FloatObject(350), FloatObject(200), FloatObject(375)]
+            ),
+            NameObject("/T"): TextStringObject("Reviewer"),
+            NameObject("/RC"): TextStringObject("<body><p>Check <b>backpressure</b> cap &amp; queue.</p></body>"),
+        }
+    )
+    rc_ref = writer._add_object(rc_annot)
+
+    page[NameObject("/Annots")] = ArrayObject([hl_ref, reply_ref, note_ref, popup_ref, rc_ref])
+
+    # Page 2: zero text glyphs (simulating a rasterized/outlined slide) with an annotation
+    page2 = writer.add_blank_page(width=960, height=540)
+    p2_note = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Highlight"),
+            NameObject("/Rect"): ArrayObject(
+                [FloatObject(100), FloatObject(200), FloatObject(220), FloatObject(220)]
+            ),
+            NameObject("/Contents"): TextStringObject("Rasterized page check"),
+        }
+    )
+    page2[NameObject("/Annots")] = ArrayObject([writer._add_object(p2_note)])
 
     buf = io.BytesIO()
     writer.write(buf)
@@ -714,7 +794,7 @@ def run_selftest() -> int:
     finally:
         os.unlink(tmp_pdf)
 
-    assert len(results) == 2, f"Expected 2 top-level comments (reply threaded), got {len(results)}: {results}"
+    assert len(results) == 4, f"Expected 4 top-level comments (reply threaded, popup skipped), got {len(results)}: {results}"
     hl_out = results[0]
     assert hl_out["subtype"] == "Highlight", hl_out
     assert "staged rollout gate" in hl_out["highlighted_text"], f"Wrong highlight text: {hl_out['highlighted_text']!r}"
@@ -725,9 +805,16 @@ def run_selftest() -> int:
 
     note_out = results[1]
     assert note_out["subtype"] == "Text", note_out
+    assert note_out["contents"] == "Clarify fallback timeout.", f"Popup fallback failed: {note_out}"
     assert "Second line fallback" in note_out.get("nearby_text", ""), f"Missing nearby text: {note_out}"
 
-    print("extract-pdf-comments selftest PASS (CTM tm x cm highlight, /IRT reply threading, /Text pin context)")
+    rc_out = results[2]
+    assert rc_out["contents"] == "Check backpressure cap & queue.", f"/RC extraction failed: {rc_out}"
+
+    p2_out = results[3]
+    assert p2_out["page"] == 2 and "0 extractable text glyphs" in p2_out.get("warning", ""), f"Missing zero-glyph warning: {p2_out}"
+
+    print("extract-pdf-comments selftest PASS (CTM tm x cm highlight, /IRT reply threading, /Popup+/RC fallback, zero-glyph warning)")
     return 0
 
 
