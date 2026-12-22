@@ -70,7 +70,7 @@ Where each survivor fires as the work moves through its stages:
 
 ## 4. Pre-review audit gate
 
-Before `requesting-code-review` / `/review`, run **hamen/compose_skill** as the
+Before `pr-review`, run **hamen/compose_skill** as the
 Android self-audit, then a **skydoves-perf** stability pass on any changed
 `@Composable`. Fix findings first. This is the gate that keeps the human reviewer
 and QE from finding what the agent could have caught — the whole reason this

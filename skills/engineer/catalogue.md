@@ -84,12 +84,7 @@ colour) carry to terminal UIs such as the HUD. Pick by the symptom:
 
 | Tool | Use when | You get |
 |---|---|---|
-| `review` | Any review; `/review auto` picks reviewers and scopes for a codebase or diff | The right subagents dispatched with exact inputs |
-| `requesting-code-review` | You want your change reviewed | Review agents routed by what changed |
-| `giving-code-review` | Reviewing a PR, someone else's or your own | A concept-level explanation of the change, direct multi-dimension review plus targeted independent subagents sized to the diff and risk, per-file draft PR comments stating concrete impact and why (graded blocker→low by dimension), and an approve/request-changes verdict |
-| `receiving-code-review` | Acting on review feedback | Verified fixes, with every sibling occurrence fixed too |
-| `closing-review-loops` | Fixes are done and you are about to re-trigger a reviewer | All findings batched, self-reviewed, pushed once |
-| `pr-review-non-negotiables` | A checklist any review applies | Backward compatibility, migration, performance, reuse, tests, security, and more |
+| `pr-review` | Reviewing a PR or branch diff (`#123`, URL, or local diff), OR addressing received PR comments | **Giving:** subagent-backed technical explanation first, risk-matched specialist dispatch + falsifier gate, and GitHub-style per-file inline comments (`criticality · dimension · Impact (<surface>) · Ask`). **Receiving:** mental-model X-ray & pattern-propagation map before coding, then 1 batched fix, cold self-review, 1 push, and thread replies |
 | `review-severity` | Grading findings across code, tests, scenarios, designs, or proofs | Shared 5-level scale (`blocker -> critical -> high -> med -> low`), gate consequences, and subagent-proposal vs. main-skill re-grading authority |
 
 ### Ship
@@ -136,6 +131,4 @@ file and returns only the verdict.
 
 - `engineer/scripts/catalogue-check`: fails when this catalogue and the skills
   or agents on disk disagree.
-- `engineer/references/review-discipline.md`: acting on review findings: fix
-  the pattern everywhere, batch rounds, keep fixes proportionate.
 - `visual-pdf-artifacts/scripts/`: `verify-layout.py` (DOM + SVG bounding-box gate via Chrome `--dump-dom`), `render-pdf.sh` (verified Chrome PDF render + Ghostscript PNG rasterization), and `extract-pdf-comments.py` (`pypdf` CTM `tm × cm` Acrobat comment & highlighted-text extractor).

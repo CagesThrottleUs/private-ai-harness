@@ -119,8 +119,7 @@ Then:
 
 If `{PR_NUMBER}` is absent, skip the thread read — do not fabricate prior context.
 
-**Global non-negotiables** (always applied, independent of any repo policy —
-see `skills/pr-review-non-negotiables/SKILL.md` for full detail):
+**Global non-negotiables** (always applied, independent of any repo policy):
 
 1. Backward compatibility preserved, unless prior behavior was itself a bug
 2. Breaking changes migrate existing clients automatically (expand-contract)

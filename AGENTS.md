@@ -89,15 +89,10 @@ when one works best after another, it explains why and asks.
 | `divide-and-conquer` | always on | Stepwise design & build protocol referencing `first-principles` (starting from the human's notes/hunch when shared): `0. Learn First -> 1. Core Idea` (measurable `stimulus -> response` trade-offs + riskiest-assumption probe) `-> 2. Smallest Parts` (deep information-hiding boundaries + cross-part contracts) `-> 3. Edge Cases` (trust boundaries, failure modes, races) `-> 4. Full Draft` (+ blind builder check when needed) `-> wait for user "apply"`. Embedded in every host's global guidance via `scripts/install/global_rules.py` and `scripts/install/claude.sh` |
 | `research-hygiene` | always on | Rules against search smuggling: keep guessed values and conclusions out of search queries, sample before concluding, prefer distributions, and report every query verbatim. Embedded in every host's global guidance (Claude `@`-imports it; Codex, Copilot, and opencode embed it via `scripts/install/global_rules.py`) |
 | `pr-creator` | `/pr-creator` | Draft and open PRs |
-| `pr-review-non-negotiables` | (reference only, no `/` invocation) | Global, tool-agnostic PR review checklist (backward compat, migration, performance, reuse, testing, security, why/ROI, UX, determinism, over/underengineering balance, compatibility matrix) — referenced from user-global `CLAUDE.md` so it applies to every reviewer (`pr-reviewer`, `giving-code-review`, `requesting-code-review`, `scout-pr-review`) in every repo, layered above any repo-local `.scout/review-policy.md` |
+| `pr-review` | `/pr-review` | Unified PR & branch review (giving & receiving) — **Giving:** subagent-backed technical before->after explanation first, risk-matched specialist dispatch via `catalogue.md` + falsifier/reachability gate, and GitHub-style per-file inline comments (`criticality · dimension · Impact (<surface>) · Ask`). **Receiving:** stops blind patch-push-reply by unpacking each comment's technical lesson & pattern-propagation map before coding, then closes in 1 batched fix, cold self-review, 1 push, and thread replies |
 | `review-severity` | (reference only, no `/` invocation) | Shared 5-level review severity scale (`blocker -> critical -> high -> med -> low` by `blast radius x likelihood`), gate consequences (`blocker`/`critical` hard-block, `high` visible fix-or-accept call, `med`/`low` non-blocking), and two-tier authority (subagents emit domain proposals; the main skill owns final re-classification with full context and explicit consequence disclosure) |
-| `giving-code-review` | `/giving-code-review` | Acting as reviewer on a PR via `gh` — someone else's, or self-review of your own before requesting external review; walks every commit, explains the change first Feynman-style (concepts and architecture, not files), reviews directly and dispatches only targeted independent subagent(s) sized to diff risk instead of fanning out on every PR size, runs a trust-but-verify pass on claims, doubles rigor in self-review mode, and outputs per-file draft PR comments (line-pinned, severity blocker/critical/high/med/low, dimension, concrete impact on user-facing/caller/operations/security/developer-lifecycle + why, and falsifiable ask) with an approve/request-changes verdict |
-| `receiving-code-review` | `/receiving-code-review` | Acting on review feedback — verify before implementing, and run the Pattern Propagation Check: fix every sibling occurrence of an accepted finding's pattern within the current PR's diff (analogous paths like CLI vs MCP / primary vs fallback, every call site of a changed shared helper, and a determinism self-check on new concurrency), not just the flagged line; then the Proportionality Gate — a real, in-scope finding needing a disproportionate rewrite (formal proof, multi-site truth table) gets a simpler fix or a follow-up ticket, not a maximal one |
-| `closing-review-loops` | `/closing-review-loops` | Closing a review round to zero negotiable rounds — after fixing findings and before re-triggering any external reviewer (Talos/CodeRabbit/human), batch every open finding, fix in one pass, run an internal self-review that hunts the same failure classes plus fix-introduced regressions, push once, then re-trigger; re-checks cumulative branch size/commit count and cohesion every round — not only at first submission — and reports a commits/LOC receipt after each push; strong-default gate with recorded-reason override |
 | `refactoring` | `/refactoring` | Behavior-preserving restructure with test guard at every step — names the smell (god class/duplication/nesting/coupling), establishes test baseline, one structural move per micro-commit, behavior verified after each; zero new behavior |
-| `requesting-code-review` | `/requesting-code-review` | Requesting a review; before re-triggering an external reviewer after a fix, gates on `closing-review-loops` (internal self-review clean first) |
 | `research-spike` | `/research-spike` | Time-boxed feasibility, comparison, or POC investigation — answer is the deliverable, not code; spike code is throwaway |
-| `review` | `/review`, `/review auto` | Central entry point for all review types; auto publishes every reviewer with its purpose and selects applicable agents and file scopes for a codebase or diff without changing `/review all` |
 | `sound-toggle` | `/sound-toggle` | Toggle, mute, unmute, or check status of harness hook audio (`assets/sounds/` via `~/.private-ai-harness/beep-disabled`) across Claude Code, Copilot CLI, Codex, and opencode (Copilot CLI also exposes instant `/sound:toggle`) |
 | `systematic-debugging` | `/systematic-debugging` | Root-cause & dynamic bug proving — traces backward to origin, checks upstream caller reachability (`Detective`), proves failure reason dynamically in `<=3` tries (`Prover`, or marks `UNVERIFIED` when env-blocked), bisects test-order pollution in `O(log N)`, verifies `A->B->A` causal fixes on flakes/races, and halts to rethink design after 3 failed fixes |
 | `test-driven-development` | `/test-driven-development` | Unified test authoring & TDD — maps caller/test graph impact first (`TDAD`), matches loop to job (`RED->GREEN`, caller bug repro + adjacent case, or legacy pinning), picks the sharpest check (literal examples, property/fuzz generators, exhaustive state/interleaving checks, metamorphic, differential), and enforces public-contract entry + honest fakes + determinism |
@@ -341,25 +336,18 @@ without a `Signed-off-by` line.
 
 ## PR review protocol
 
-A session that opens on an already-open PR — answering bot comments (Talos,
-CodeRabbit), a queued human review, or "address the review" — is **re-entering**
-work, not starting fresh. Before the first fix:
+A session that opens on an already-open PR — answering automated or human review
+comments, or "address the review" — is **re-entering** work, not starting fresh.
+Follow `pr-review` (Mode B):
 
-- Invoke `closing-review-loops` explicitly. Its step 0 (MEASURE) asks "is
-  this still one describable change?" — run it even if you don't yet know
-  the branch's full history, because a branch can drift through many
-  individually-small rounds that never re-trigger a first-submission-only
-  gate.
-- Never fix comment-by-comment. Batch every open finding, fix in one pass,
-  run an internal self-review, push once, then re-trigger the external
-  reviewer — the Iron Law in `closing-review-loops`.
+- Measure branch cohesion first ("is this still one describable change?"), then
+  present a **Mental-Model X-Ray** of what each comment caught and where the
+  same pattern recurs across the diff before editing code.
+- Never fix or push comment-by-comment. Batch every open finding, fix in one
+  pass, run a cold internal self-review, push once, and reply in threads.
 
-This binds in every repo the harness touches, not just this one.
-
-For an exploratory codebase review, `/review auto` publishes the entire
-reviewer inventory (including inapplicable agents) and their purposes, selects
-agents with valid artifacts and exact scopes, then runs them. `/review all`
-remains the four-agent, PR-scoped gate; auto does not replace it.
+`/engineer` + `skills/engineer/catalogue.md` is the single router for selecting
+`pr-review` and whichever specialist reviewer subagents match the scenario.
 
 ---
 

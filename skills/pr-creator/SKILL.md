@@ -265,9 +265,9 @@ VERDICT=$(ls -t .ai/*/reports/*-"$BRANCH"-review-summary.md 2>/dev/null | head -
 
 - If `$VERDICT` exists and was written for the current HEAD → read it. Do NOT
   dispatch any review agent.
-- If `$VERDICT` is absent → run a right-sized branch review once (targeted
-  `/review <type>` for a small/single-concern branch, or `/review all` for a
-  multi-dimension feature PR), then read the summary it writes.
+- If `$VERDICT` is absent → run a right-sized branch review once via `pr-review`
+  (dispatching only the specialist reviewer subagents from `engineer/catalogue.md`
+  that match the diff's risk), then read the verdict.
 
 Decide PR state from the verdict's `## Overall` line:
 

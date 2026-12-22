@@ -134,8 +134,7 @@ Check:
 
 #### Global Non-Negotiables
 
-Applied across the whole codebase, independent of the five dimensions above
-(see `skills/pr-review-non-negotiables/SKILL.md` for full detail):
+Applied across the whole codebase, independent of the five dimensions above:
 
 1. Backward compatibility preserved, unless prior behavior was itself a bug
 2. Breaking changes migrate existing clients automatically (expand-contract)

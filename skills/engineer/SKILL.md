@@ -45,11 +45,10 @@ grouped by the job it does. Read it before choosing.
    answer, continue and list the gap at the top of your output.
 5. **Suggest, don't chain.** When a tool finishes, name the one or two tools
    that would plausibly come next and why. The user decides.
-6. **Reviewing a PR?** Use `giving-code-review`. It explains the change
-   first (concepts and architecture), reviews directly and dispatches only
-   the targeted independent subagent(s) the diff's size and risk warrant, and
-   returns per-file draft comments stating concrete impact and why, graded
-   blocker/critical/high/med/low with an approve or request-changes verdict.
+6. **Reviewing a PR or addressing PR comments?** Use `pr-review`, and pick only
+   the specialist reviewer subagent(s) from `catalogue.md` (`pr-reviewer`,
+   `security-reviewer`, `language-expert-reviewer`, `test-quality-reviewer`,
+   `test-scenario-reviewer`) that match the live risk of the scenario.
 7. **Domain overlay.** If the files match a `<domain>-advisor`'s detection
    signals, read that advisor first; it decides which of the overlapping
    installed skills to use for each sub-task. Today that is `android-advisor`
