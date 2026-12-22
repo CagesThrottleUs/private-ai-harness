@@ -124,7 +124,7 @@ file and returns only the verdict.
 | `pr-reviewer` | Technical before->after mechanism shift, then direct/contextual/latent defect hunt across 7 dimensions with a caller-reachability falsifier gate + GitHub-style per-file inline comments (`blocker->low`) | `BASE_SHA`, `HEAD_SHA` (or `TARGET_PATHS`; optional `DESCRIPTION`, `PR_NUMBER`, `REVIEW_POLICY`, `REPORT_FILE`) | opus |
 | `security-reviewer` | Untrusted data & agent/tool inputs, principal->authz->TOCTOU chains, resource amplification, crypto/supply-chain, and patch-bypass variant checks with proven exploitability (`blocker->low`) | `BASE_SHA`, `HEAD_SHA` (or `TARGET_PATHS`; optional `DESCRIPTION`, `REPORT_FILE`) | opus |
 | `test-quality-reviewer` | Any test or diff coverage (unit, regression, pinning/snapshot, property/metamorphic, differential, integration/contract, seeded simulation/chaos, E2E/visual/a11y, tail-perf): RIPR bug falsification + CI/maintenance cost cuts | `BASE_SHA`, `HEAD_SHA` | opus |
-| `language-expert-reviewer` | Behavior, invariants, and language fit, judged by a veteran of that language | `LANGUAGE`, `STANDARD`, `SCOPE` (+ SHAs for a diff) | opus |
+| `language-expert-reviewer` | Pins exact language edition/runtime/flags from repo manifests first, then checks 7 universal semantic axes (types/representation, lifetimes/drop scope, concurrency/cancellation, UB/platform edges, errors/partial state, FFI/ABI, hot-path model) in any language (`blocker->low`) | `BASE_SHA`, `HEAD_SHA` (or `TARGET_PATHS`; optional `LANGUAGE`, `STANDARD`, `REPORT_FILE`) | opus |
 
 ## Scripts and references
 
